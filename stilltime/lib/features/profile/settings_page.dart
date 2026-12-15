@@ -249,17 +249,56 @@ class SettingsPage extends ConsumerWidget {
                                 ),
                               ],
                               if (update.isUpdateAvailable) ...[
-                                const SizedBox(height: 8),
-                                FilledButton.icon(
-                                  onPressed: () => AppUpdateService.openUrl(
-                                    update.downloadUrl,
+                                const SizedBox(height: 10),
+                                if (state.updateDownloadProgress != null) ...[
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(99),
+                                    child: LinearProgressIndicator(
+                                      value: state.updateDownloadProgress! > 0
+                                          ? state.updateDownloadProgress
+                                          : null,
+                                      minHeight: 6,
+                                    ),
                                   ),
-                                  icon: const Icon(
-                                    Icons.download_rounded,
-                                    size: 18,
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'Downloading APK... ${(state.updateDownloadProgress! * 100).round()}%',
+                                    style: const TextStyle(
+                                      color: muted,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
-                                  label: const Text('Download update APK'),
-                                ),
+                                ] else
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: FilledButton.icon(
+                                          onPressed:
+                                              ctrl.downloadAndInstallUpdate,
+                                          icon: const Icon(
+                                            Icons.download_rounded,
+                                            size: 18,
+                                          ),
+                                          label: const Text(
+                                            'Download & install update',
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      IconButton.outlined(
+                                        tooltip: 'Download in browser',
+                                        onPressed: () =>
+                                            AppUpdateService.openUrl(
+                                              update.downloadUrl,
+                                            ),
+                                        icon: const Icon(
+                                          Icons.open_in_browser_rounded,
+                                          size: 18,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                               ],
                             ],
                           ),

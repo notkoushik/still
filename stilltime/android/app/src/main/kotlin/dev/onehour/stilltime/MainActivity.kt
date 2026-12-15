@@ -15,14 +15,19 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -416,6 +421,11 @@ class MainActivity : FlutterActivity() {
                     openExactAlarmSettings()
                     result.success(true)
                 }
+                "installUpdateApk" -> {
+                    val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
+                    val rawUrl = args["url"] as? String ?: ""
+                    downloadAndInstallUpdate(rawUrl, channel, result)
+                }
                 "screenAppsForRange" -> {
                     val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
                     val fromKey = args["fromDateKey"] as? String ?: "0000-00-00"
@@ -487,6 +497,111 @@ class MainActivity : FlutterActivity() {
             runCatching { startActivity(intent) }.onFailure { openAppNotificationSettings() }
         } else {
             openAppNotificationSettings()
+        }
+    }
+
+    private fun downloadAndInstallUpdate(
+        rawUrl: String,
+        channel: MethodChannel,
+        result: MethodChannel.Result
+    ) {
+        if (!rawUrl.startsWith("https://github.com/notkoushik/still/")) {
+            result.error("invalid_url", "Untrusted update URL.", null)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            val permIntent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(permIntent)
+            result.success(mapOf("started" to false, "needsPermission" to true))
+            return
+        }
+
+        val ui = Handler(Looper.getMainLooper())
+        val updatesDir = File(cacheDir, "updates").apply { mkdirs() }
+        val apkFile = File(updatesDir, "still-update.apk")
+
+        Executors.newSingleThreadExecutor().execute {
+            try {
+                if (apkFile.exists()) apkFile.delete()
+                var currentUrl = rawUrl
+                var conn: HttpURLConnection? = null
+                var redirects = 0
+                while (redirects < 8) {
+                    val c = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                        instanceFollowRedirects = false
+                        connectTimeout = 15_000
+                        readTimeout = 30_000
+                        setRequestProperty("User-Agent", "Still-Android-Updater")
+                    }
+                    val code = c.responseCode
+                    if (code in 300..399) {
+                        val loc = c.getHeaderField("Location")
+                        c.disconnect()
+                        if (loc.isNullOrBlank()) throw IllegalStateException("Empty redirect location")
+                        currentUrl = URL(URL(currentUrl), loc).toString()
+                        redirects++
+                        continue
+                    }
+                    conn = c
+                    break
+                }
+
+                val activeConn = conn ?: throw IllegalStateException("Too many redirects")
+                try {
+                    if (activeConn.responseCode != HttpURLConnection.HTTP_OK) {
+                        throw IllegalStateException("HTTP ${activeConn.responseCode} while fetching update")
+                    }
+                    val total = activeConn.contentLengthLong
+                    var downloaded = 0L
+                    var lastPct = -1
+                    activeConn.inputStream.use { input ->
+                        FileOutputStream(apkFile).use { out ->
+                            val buf = ByteArray(16 * 1024)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                out.write(buf, 0, n)
+                                downloaded += n
+                                if (total > 0) {
+                                    val pct = ((downloaded * 100) / total).toInt().coerceIn(0, 100)
+                                    if (pct != lastPct && (pct % 2 == 0 || pct == 100)) {
+                                        lastPct = pct
+                                        ui.post {
+                                            channel.invokeMethod(
+                                                "updateDownloadProgress",
+                                                mapOf("progress" to (downloaded.toDouble() / total.toDouble()))
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } finally {
+                    activeConn.disconnect()
+                }
+
+                val contentUri = FileProvider.getUriForFile(
+                    this,
+                    "$packageName.fileprovider",
+                    apkFile
+                )
+                val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(contentUri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                ui.post {
+                    startActivity(installIntent)
+                    result.success(mapOf("started" to true, "needsPermission" to false))
+                }
+            } catch (e: Exception) {
+                ui.post {
+                    result.error("update_download", e.message ?: "Failed to download update APK.", null)
+                }
+            }
         }
     }
 

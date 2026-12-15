@@ -185,6 +185,7 @@ class StillState {
     this.cloudBusy = false,
     this.checkingUpdate = false,
     this.updateInfo,
+    this.updateDownloadProgress,
     this.notice,
     this.error,
   });
@@ -231,6 +232,7 @@ class StillState {
   final bool cloudBusy;
   final bool checkingUpdate;
   final AppUpdateInfo? updateInfo;
+  final double? updateDownloadProgress;
   final String? notice;
   final String? error;
 
@@ -329,6 +331,7 @@ class StillState {
     bool? cloudBusy,
     bool? checkingUpdate,
     Object? updateInfo = _sentinel,
+    Object? updateDownloadProgress = _sentinel,
     Object? notice = _sentinel,
     Object? error = _sentinel,
   }) => StillState(
@@ -394,6 +397,9 @@ class StillState {
     updateInfo: identical(updateInfo, _sentinel)
         ? this.updateInfo
         : updateInfo as AppUpdateInfo?,
+    updateDownloadProgress: identical(updateDownloadProgress, _sentinel)
+        ? this.updateDownloadProgress
+        : updateDownloadProgress as double?,
     notice: identical(notice, _sentinel) ? this.notice : notice as String?,
     error: identical(error, _sentinel) ? this.error : error as String?,
   );
@@ -421,7 +427,15 @@ class StillController extends Notifier<StillState> {
       channel.setMethodCallHandler(null);
     });
     channel.setMethodCallHandler((call) async {
-      if (call.method == 'changed') await sync();
+      if (call.method == 'changed') {
+        await sync();
+      } else if (call.method == 'updateDownloadProgress') {
+        final args = call.arguments as Map?;
+        final p = (args?['progress'] as num?)?.toDouble();
+        if (p != null) {
+          state = state.copyWith(updateDownloadProgress: p.clamp(0.0, 1.0));
+        }
+      }
     });
     Future.microtask(() => sync());
     return StillState(now: DateTime.now());
@@ -1330,6 +1344,42 @@ class StillController extends Notifier<StillState> {
         error: quiet
             ? state.error
             : 'Could not check GitHub Releases (${e.toString().replaceFirst('Bad state: ', '')}).',
+      );
+    }
+  }
+
+  Future<void> downloadAndInstallUpdate() async {
+    final info = state.updateInfo;
+    if (info == null || !info.downloadUrl.endsWith('.apk')) {
+      if (info != null) await AppUpdateService.openUrl(info.downloadUrl);
+      return;
+    }
+    if (state.updateDownloadProgress != null) return;
+    state = state.copyWith(updateDownloadProgress: 0.0);
+    try {
+      final res = await channel.invokeMapMethod<String, dynamic>(
+        'installUpdateApk',
+        {'url': info.downloadUrl},
+      );
+      state = state.copyWith(updateDownloadProgress: null);
+      if (res != null && res['needsPermission'] == true) {
+        state = state.copyWith(
+          notice:
+              'Allow "Install unknown apps" for Still, then tap Download & install again.',
+        );
+      }
+    } on MissingPluginException {
+      state = state.copyWith(updateDownloadProgress: null);
+      await AppUpdateService.openUrl(info.downloadUrl);
+    } on PlatformException catch (e) {
+      state = state.copyWith(
+        updateDownloadProgress: null,
+        error: e.message ?? 'Could not download update APK.',
+      );
+    } catch (_) {
+      state = state.copyWith(
+        updateDownloadProgress: null,
+        error: 'Update download failed.',
       );
     }
   }
