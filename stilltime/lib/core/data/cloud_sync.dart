@@ -151,6 +151,28 @@ class CloudSyncService {
     );
   }
 
+  Future<void> resendConfirmation(String email) async {
+    if (!_initialized) throw StateError('Cloud service unavailable.');
+    await Supabase.instance.client.auth.resend(
+      type: OtpType.signup,
+      email: email.trim(),
+      emailRedirectTo: redirectUrl,
+    );
+  }
+
+  Future<AuthResponse> verifyEmailOtp(
+    String email,
+    String code, {
+    required bool isSignup,
+  }) async {
+    if (!_initialized) throw StateError('Cloud service unavailable.');
+    return Supabase.instance.client.auth.verifyOTP(
+      email: email.trim(),
+      token: code.trim(),
+      type: isSignup ? OtpType.signup : OtpType.email,
+    );
+  }
+
   Future<void> signOut() async {
     if (!_initialized) return;
     await Supabase.instance.client.auth.signOut();

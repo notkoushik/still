@@ -19,10 +19,13 @@ class _AuthPageState extends ConsumerState<AuthPage> {
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
   final _confirmCtrl = TextEditingController();
+  final _otpCtrl = TextEditingController();
 
   bool _createAccount = false;
   bool _hidePassword = true;
   bool _hideConfirm = true;
+  bool _showOtpEntry = false;
+  bool _awaitingEmailConfirm = false;
   int _dailyGoalMinutes = 120;
   String? _inlineError;
   String? _inlineInfo;
@@ -36,6 +39,7 @@ class _AuthPageState extends ConsumerState<AuthPage> {
     _emailCtrl.dispose();
     _passCtrl.dispose();
     _confirmCtrl.dispose();
+    _otpCtrl.dispose();
     super.dispose();
   }
 
@@ -115,6 +119,7 @@ class _AuthPageState extends ConsumerState<AuthPage> {
       if (res.info != null) {
         setState(() {
           _createAccount = false;
+          _awaitingEmailConfirm = true;
           _inlineInfo = res.info;
         });
         return;
@@ -135,7 +140,13 @@ class _AuthPageState extends ConsumerState<AuthPage> {
         .signInCloudPassword(email, pass);
     if (!mounted) return;
     if (!res.ok) {
-      setState(() => _inlineError = res.error ?? 'Invalid email or password.');
+      final err = res.error ?? 'Invalid email or password.';
+      setState(() {
+        _inlineError = err;
+        if (err.toLowerCase().contains('confirm')) {
+          _awaitingEmailConfirm = true;
+        }
+      });
       return;
     }
     if (ref.read(stillControllerProvider).cloudUserEmail != null &&
@@ -165,7 +176,51 @@ class _AuthPageState extends ConsumerState<AuthPage> {
     if (!res.ok) {
       setState(() => _inlineError = res.error ?? 'Could not send link.');
     } else if (res.info != null) {
+      setState(() {
+        _awaitingEmailConfirm = true;
+        _inlineInfo = res.info;
+      });
+    }
+  }
+
+  Future<void> _resendConfirmation() async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _inlineError = null;
+      _inlineInfo = null;
+    });
+    final res = await ref
+        .read(stillControllerProvider.notifier)
+        .resendConfirmationEmail(_emailCtrl.text);
+    if (!mounted) return;
+    if (!res.ok) {
+      setState(() => _inlineError = res.error ?? 'Could not resend email.');
+    } else if (res.info != null) {
       setState(() => _inlineInfo = res.info);
+    }
+  }
+
+  Future<void> _verifyOtp() async {
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _inlineError = null;
+      _inlineInfo = null;
+    });
+    final res = await ref
+        .read(stillControllerProvider.notifier)
+        .verifyEmailOtp(
+          _emailCtrl.text,
+          _otpCtrl.text,
+          isSignup: _awaitingEmailConfirm,
+        );
+    if (!mounted) return;
+    if (!res.ok) {
+      setState(() => _inlineError = res.error ?? 'Invalid verification code.');
+      return;
+    }
+    if (ref.read(stillControllerProvider).cloudUserEmail != null &&
+        Navigator.canPop(context)) {
+      Navigator.pop(context, true);
     }
   }
 
@@ -373,7 +428,7 @@ class _AuthPageState extends ConsumerState<AuthPage> {
                                   ],
                                 ),
                               ),
-                              const SizedBox(height: 14),
+                              const SizedBox(height: 12),
                             ],
                             if (_inlineError != null) ...[
                               Container(
@@ -409,6 +464,65 @@ class _AuthPageState extends ConsumerState<AuthPage> {
                                   ],
                                 ),
                               ),
+                              const SizedBox(height: 12),
+                            ],
+                            if (_awaitingEmailConfirm && !_createAccount) ...[
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                children: [
+                                  ActionChip(
+                                    avatar: const Icon(
+                                      Icons.refresh_rounded,
+                                      size: 15,
+                                    ),
+                                    label: const Text('Resend email'),
+                                    onPressed: state.cloudBusy
+                                        ? null
+                                        : _resendConfirmation,
+                                  ),
+                                  ActionChip(
+                                    avatar: const Icon(
+                                      Icons.pin_outlined,
+                                      size: 15,
+                                    ),
+                                    label: Text(
+                                      _showOtpEntry
+                                          ? 'Hide code box'
+                                          : 'Enter 6-digit code',
+                                    ),
+                                    onPressed: () => setState(
+                                      () => _showOtpEntry = !_showOtpEntry,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (_showOtpEntry) ...[
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: _otpCtrl,
+                                        keyboardType: TextInputType.number,
+                                        maxLength: 6,
+                                        decoration: _fieldDecoration(
+                                          label: '6-digit code',
+                                          hint: '123456',
+                                          icon: Icons.password_rounded,
+                                        ).copyWith(counterText: ''),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    FilledButton.tonal(
+                                      onPressed: state.cloudBusy
+                                          ? null
+                                          : _verifyOtp,
+                                      child: const Text('Verify'),
+                                    ),
+                                  ],
+                                ),
+                              ],
                               const SizedBox(height: 14),
                             ],
                             AutofillGroup(

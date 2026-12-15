@@ -618,8 +618,10 @@ class TodayView extends StatelessWidget {
       );
     }
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
+    return Wrap(
+      spacing: 10,
+      runSpacing: 10,
+      alignment: WrapAlignment.center,
       children: [
         GlassPressable(
           onTap: disabled ? null : (active.isPaused ? onResume : onPause),
@@ -652,7 +654,6 @@ class TodayView extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(width: 10),
         GlassPressable(
           onTap: disabled ? null : () => onStop(null),
           child: const Glass(
@@ -678,6 +679,39 @@ class TodayView extends StatelessWidget {
             ),
           ),
         ),
+        if (active.isPaused ||
+            active.elapsed(state.now) < const Duration(minutes: 1))
+          GlassPressable(
+            onTap: disabled ? null : onDiscardLive,
+            child: Glass(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 15,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.delete_outline_rounded,
+                      color: coral.withValues(alpha: .9),
+                      size: 19,
+                    ),
+                    const SizedBox(width: 4),
+                    const Text(
+                      'Discard',
+                      style: TextStyle(
+                        fontFamily: displayFont,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -1183,7 +1217,7 @@ class TodayView extends StatelessWidget {
                           const SizedBox(height: 2),
                           Text(
                             todayScreen == null
-                                ? 'Syncing...'
+                                ? '0m today'
                                 : '${brief(todayScreen.total)} · ${todayScreen.unlocks} unlocks',
                             style: const TextStyle(
                               fontFamily: displayFont,

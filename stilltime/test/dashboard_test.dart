@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stilltime/core/models/session.dart';
+import 'package:stilltime/features/history/session_editor.dart';
 import 'package:stilltime/main.dart';
 
 void main() {
@@ -1081,7 +1082,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('Paused study timer'), findsOneWidget);
-      expect(find.text('Discard'), findsOneWidget);
+      final editorDiscard = find.descendant(
+        of: find.byType(Editor),
+        matching: find.text('Discard'),
+      );
+      expect(editorDiscard, findsOneWidget);
       if (now.difference(dayStart).inMinutes >= 50) {
         expect(find.text('Save 30m Study'), findsOneWidget);
         expect(find.textContaining('Overlaps'), findsNothing);
@@ -1095,7 +1100,7 @@ void main() {
       }
 
       // Discard the stale paused timer inline without closing the sheet.
-      await tester.tap(find.text('Discard'));
+      await tester.tap(editorDiscard);
       await tester.pumpAndSettle();
 
       expect(rows, isEmpty);
@@ -1150,6 +1155,76 @@ void main() {
       expect(find.text('Full name'), findsOneWidget);
       expect(find.text('Confirm password'), findsOneWidget);
       expect(find.text('Daily focus target'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'supports hero Discard for paused sessions and swipe-to-delete in History',
+    (tester) async {
+      const channel = MethodChannel('still/log');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final now = DateTime.now();
+      final rows = <Map<String, dynamic>>[
+        {
+          'id': 1,
+          'kind': 'study',
+          'title': 'Accidental tap',
+          'start': now
+              .subtract(const Duration(seconds: 20))
+              .millisecondsSinceEpoch,
+          'end': null,
+          'pausedAt': now.millisecondsSinceEpoch,
+          'accumulatedMs': 20000,
+        },
+        {
+          'id': 2,
+          'kind': 'work',
+          'title': 'Swipeable Block',
+          'start': now
+              .subtract(const Duration(minutes: 90))
+              .millisecondsSinceEpoch,
+          'end': now
+              .subtract(const Duration(minutes: 45))
+              .millisecondsSinceEpoch,
+          'accumulatedMs': 45 * 60000,
+        },
+      ];
+
+      Map<String, dynamic> state() => {
+        'sessions': rows,
+        'topics': const [],
+        'hasUsagePermission': false,
+        'screenDays': const [],
+        'todayApps': const [],
+      };
+
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        final args = (call.arguments as Map?) ?? {};
+        if (call.method == 'discard' || call.method == 'delete') {
+          rows.removeWhere((r) => r['id'] == args['id']);
+        }
+        return state();
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      await tester.pumpWidget(const StillApp());
+      await tester.pumpAndSettle();
+
+      // Paused timer on Today offers one-tap Discard
+      expect(find.text('Discard'), findsOneWidget);
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+      expect(rows.length, 1);
+
+      // History supports swipe-to-delete on completed sessions
+      await tester.tap(find.text('History'));
+      await tester.pumpAndSettle();
+      expect(find.text('Swipeable Block'), findsOneWidget);
+      await tester.drag(find.text('Swipeable Block'), const Offset(-450, 0));
+      await tester.pumpAndSettle();
+      expect(rows, isEmpty);
 
       await tester.pumpWidget(const SizedBox());
     },

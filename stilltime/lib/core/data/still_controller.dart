@@ -1316,9 +1316,73 @@ class StillController extends Notifier<StillState> {
     try {
       await _ensureCloudReady();
       await CloudSyncService.instance.sendMagicLink(email);
-      const info = 'Check your email for the sign-in link.';
+      const info = 'Check your email for the sign-in link or 6-digit code.';
       state = state.copyWith(cloudBusy: false, notice: info);
       return (ok: true, error: null, info: info);
+    } on AuthException catch (e) {
+      state = state.copyWith(cloudBusy: false, error: e.message);
+      return (ok: false, error: e.message, info: null);
+    } catch (e) {
+      final msg = e.toString().replaceFirst('Bad state: ', '');
+      state = state.copyWith(cloudBusy: false, error: msg);
+      return (ok: false, error: msg, info: null);
+    }
+  }
+
+  Future<({bool ok, String? error, String? info})> resendConfirmationEmail(
+    String email,
+  ) async {
+    if (email.trim().isEmpty) {
+      const msg = 'Enter your email address first.';
+      return (ok: false, error: msg, info: null);
+    }
+    state = state.copyWith(cloudBusy: true);
+    try {
+      await _ensureCloudReady();
+      await CloudSyncService.instance.resendConfirmation(email);
+      final info = 'Confirmation email re-sent to ${email.trim()}.';
+      state = state.copyWith(cloudBusy: false, notice: info);
+      return (ok: true, error: null, info: info);
+    } on AuthException catch (e) {
+      state = state.copyWith(cloudBusy: false, error: e.message);
+      return (ok: false, error: e.message, info: null);
+    } catch (e) {
+      final msg = e.toString().replaceFirst('Bad state: ', '');
+      state = state.copyWith(cloudBusy: false, error: msg);
+      return (ok: false, error: msg, info: null);
+    }
+  }
+
+  Future<({bool ok, String? error, String? info})> verifyEmailOtp(
+    String email,
+    String code, {
+    bool isSignup = true,
+  }) async {
+    final cleanCode = code.trim();
+    if (email.trim().isEmpty || cleanCode.length < 6) {
+      const msg = 'Enter the 6-digit verification code from your email.';
+      return (ok: false, error: msg, info: null);
+    }
+    state = state.copyWith(cloudBusy: true);
+    try {
+      await _ensureCloudReady();
+      final res = await CloudSyncService.instance.verifyEmailOtp(
+        email,
+        cleanCode,
+        isSignup: isSignup,
+      );
+      final userEmail =
+          res.session?.user.email ??
+          CloudSyncService.instance.currentUser?.email;
+      state = state.copyWith(
+        cloudBusy: false,
+        cloudUserEmail: userEmail,
+        notice: 'Email verified! Welcome to Still.',
+      );
+      if (userEmail != null) {
+        await syncWithSupabase(quiet: true);
+      }
+      return (ok: true, error: null, info: null);
     } on AuthException catch (e) {
       state = state.copyWith(cloudBusy: false, error: e.message);
       return (ok: false, error: e.message, info: null);

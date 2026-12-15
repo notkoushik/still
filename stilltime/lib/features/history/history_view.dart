@@ -14,6 +14,7 @@ class HistoryView extends StatelessWidget {
     required this.onFilterChanged,
     required this.onLogNew,
     required this.onTapSession,
+    this.onDeleteSession,
   });
 
   final List<Session> sessions;
@@ -25,6 +26,7 @@ class HistoryView extends StatelessWidget {
   final ValueChanged<int?> onFilterChanged;
   final VoidCallback onLogNew;
   final ValueChanged<Session> onTapSession;
+  final ValueChanged<Session>? onDeleteSession;
 
   @override
   Widget build(BuildContext context) {
@@ -156,12 +158,51 @@ class HistoryView extends StatelessWidget {
               },
             ),
             for (final s in group.sessions) ...[
-              _SessionTile(
-                session: s,
-                topic: s.topicId != null ? byId[s.topicId!] : null,
-                now: now,
-                onTap: () => onTapSession(s),
-              ),
+              s.end != null && onDeleteSession != null
+                  ? Dismissible(
+                      key: ValueKey('hist_${s.id}'),
+                      direction: DismissDirection.endToStart,
+                      background: Container(
+                        alignment: Alignment.centerRight,
+                        padding: const EdgeInsets.only(right: 20),
+                        decoration: BoxDecoration(
+                          color: coral.withValues(alpha: .16),
+                          borderRadius: BorderRadius.circular(24),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'Delete',
+                              style: TextStyle(
+                                color: coral,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
+                            SizedBox(width: 6),
+                            Icon(
+                              Icons.delete_outline_rounded,
+                              color: coral,
+                              size: 20,
+                            ),
+                          ],
+                        ),
+                      ),
+                      onDismissed: (_) => onDeleteSession!(s),
+                      child: _SessionTile(
+                        session: s,
+                        topic: s.topicId != null ? byId[s.topicId!] : null,
+                        now: now,
+                        onTap: () => onTapSession(s),
+                      ),
+                    )
+                  : _SessionTile(
+                      session: s,
+                      topic: s.topicId != null ? byId[s.topicId!] : null,
+                      now: now,
+                      onTap: () => onTapSession(s),
+                    ),
               const SizedBox(height: 10),
             ],
           ],

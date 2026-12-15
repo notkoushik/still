@@ -589,6 +589,7 @@ class _DashboardState extends ConsumerState<Dashboard>
                                   _editSession(session);
                                 }
                               },
+                              onDeleteSession: ctrl.deleteSessionWithUndo,
                             ),
                           },
                         ),

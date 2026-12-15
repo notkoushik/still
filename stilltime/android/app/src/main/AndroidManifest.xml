@@ -43,6 +43,7 @@
                 <data
                     android:scheme="io.supabase.stilltime"
                     android:host="login-callback" />
+                <data android:scheme="io.supabase.stilltime" />
             </intent-filter>
         </activity>
 
