@@ -1,0 +1,911 @@
+import 'dart:async';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../models/session.dart';
+
+class BreakOffer {
+  const BreakOffer({
+    required this.kind,
+    required this.breakDuration,
+    required this.completedDuration,
+    this.topicName,
+  });
+
+  final Kind kind;
+  final Duration breakDuration;
+  final Duration completedDuration;
+  final String? topicName;
+}
+
+class ForgottenPrompt {
+  const ForgottenPrompt({required this.elapsed, this.suggestedTrim});
+  final Duration elapsed;
+  final DateTime? suggestedTrim;
+}
+
+class ImportPreview {
+  const ImportPreview({
+    required this.topicsCount,
+    required this.newTopicsCount,
+    required this.sessionsCount,
+    required this.newSessionsCount,
+    required this.skippedSessionsCount,
+    required this.screenDaysCount,
+  });
+
+  final int topicsCount;
+  final int newTopicsCount;
+  final int sessionsCount;
+  final int newSessionsCount;
+  final int skippedSessionsCount;
+  final int screenDaysCount;
+}
+
+class FocusAudioTrack {
+  const FocusAudioTrack({
+    required this.id,
+    required this.title,
+    required this.subtitle,
+  });
+
+  final String id;
+  final String title;
+  final String subtitle;
+}
+
+const focusAudioTracks = [
+  FocusAudioTrack(
+    id: 'soul_pad',
+    title: 'Soulful Pad',
+    subtitle: 'Warm Cmaj9–Am9–Fmaj9–G6 ambient chords',
+  ),
+  FocusAudioTrack(
+    id: 'rain',
+    title: 'Midnight Rain',
+    subtitle: 'Soft steady rainfall for deep focus',
+  ),
+  FocusAudioTrack(
+    id: 'alpha',
+    title: 'Alpha Flow',
+    subtitle: '10 Hz warm harmonic drone',
+  ),
+  FocusAudioTrack(
+    id: 'brown',
+    title: 'Deep Brown',
+    subtitle: 'Low-rumble noise to mask distractions',
+  ),
+];
+
+class FocusAudioState {
+  const FocusAudioState({
+    this.trackId = 'soul_pad',
+    this.isPlaying = false,
+    this.volume = 0.65,
+    this.syncWithTimer = true,
+  });
+
+  final String trackId;
+  final bool isPlaying;
+  final double volume;
+  final bool syncWithTimer;
+
+  FocusAudioTrack get track => focusAudioTracks.firstWhere(
+    (t) => t.id == trackId,
+    orElse: () => focusAudioTracks.first,
+  );
+
+  factory FocusAudioState.decode(Map<dynamic, dynamic> raw) => FocusAudioState(
+    trackId: raw['trackId'] as String? ?? 'soul_pad',
+    isPlaying: raw['isPlaying'] == true,
+    volume: ((raw['volume'] as num?)?.toDouble() ?? 0.65).clamp(0.0, 1.0),
+    syncWithTimer: raw['syncWithTimer'] as bool? ?? true,
+  );
+
+  FocusAudioState copyWith({
+    String? trackId,
+    bool? isPlaying,
+    double? volume,
+    bool? syncWithTimer,
+  }) => FocusAudioState(
+    trackId: trackId ?? this.trackId,
+    isPlaying: isPlaying ?? this.isPlaying,
+    volume: volume ?? this.volume,
+    syncWithTimer: syncWithTimer ?? this.syncWithTimer,
+  );
+}
+
+class StillState {
+  const StillState({
+    this.sessions = const [],
+    this.topics = const [],
+    this.screenDays = const [],
+    this.todayApps = const [],
+    this.appIcons = const {},
+    this.hasUsagePermission = false,
+    this.suggestedTrimAt,
+    this.live,
+    this.kind = Kind.study,
+    this.timerMode = TimerMode.stopwatch,
+    this.timerMinutes = 25,
+    this.breakMinutes = 5,
+    this.studyDayHour = 0,
+    this.forgottenThresholdMinutes = 180,
+    this.hideWidgetNotes = false,
+    this.lastBackupAt,
+    this.selectedTopicId,
+    this.noteDraft = '',
+    this.tab = 0,
+    this.historyFilterTopicId,
+    this.justSaved,
+    this.breakOffer,
+    this.dismissedForgottenId,
+    this.undoableSession,
+    this.busy = false,
+    this.loaded = false,
+    required this.now,
+    this.audio = const FocusAudioState(),
+    this.notice,
+    this.error,
+  });
+
+  final List<Session> sessions;
+  final List<Topic> topics;
+  final List<ScreenDay> screenDays;
+  final List<AppUsage> todayApps;
+  final Map<String, Uint8List> appIcons;
+  final bool hasUsagePermission;
+  final DateTime? suggestedTrimAt;
+
+  final Session? live;
+  final Kind kind;
+  final TimerMode timerMode;
+  final int timerMinutes;
+  final int breakMinutes;
+  final int studyDayHour;
+  final int forgottenThresholdMinutes;
+  final bool hideWidgetNotes;
+  final DateTime? lastBackupAt;
+
+  final int? selectedTopicId;
+  final String noteDraft;
+  final int tab;
+  final int? historyFilterTopicId;
+  final Session? justSaved;
+  final BreakOffer? breakOffer;
+  final int? dismissedForgottenId;
+  final Session? undoableSession;
+
+  final bool busy;
+  final bool loaded;
+  final DateTime now;
+  final FocusAudioState audio;
+  final String? notice;
+  final String? error;
+
+  Map<int, Topic> get topicById => {for (final t in topics) t.id: t};
+
+  Map<String, ScreenDay> get screenByDate => {
+    for (final d in screenDays) d.dateKey: d,
+  };
+
+  Topic? get selectedTopic {
+    final id = selectedTopicId;
+    if (id == null) return null;
+    final t = topicById[id];
+    if (t == null || t.kind != kind || t.archived) return null;
+    return t;
+  }
+
+  bool get isTimerMode => timerMode != TimerMode.stopwatch;
+  int get activeTargetMinutes => isTimerMode ? timerMinutes : 0;
+
+  /// Latest completed non-break session that recorded a "nextStep" breadcrumb.
+  Session? get continueCandidate {
+    if (live != null) return null;
+    for (final s in sessions) {
+      if (s.end != null && !s.isBreak) {
+        if (s.nextStep.isNotEmpty) return s;
+        break;
+      }
+    }
+    return null;
+  }
+
+  ForgottenPrompt? get forgottenPrompt {
+    final active = live;
+    if (active == null ||
+        active.isPaused ||
+        active.isBreak ||
+        active.mode != TimerMode.stopwatch ||
+        active.id == dismissedForgottenId) {
+      return null;
+    }
+    final elapsed = active.elapsed(now);
+    if (suggestedTrimAt != null) {
+      return ForgottenPrompt(elapsed: elapsed, suggestedTrim: suggestedTrimAt);
+    }
+    if (elapsed.inMinutes >= forgottenThresholdMinutes) {
+      return ForgottenPrompt(elapsed: elapsed);
+    }
+    return null;
+  }
+
+  StillState copyWith({
+    List<Session>? sessions,
+    List<Topic>? topics,
+    List<ScreenDay>? screenDays,
+    List<AppUsage>? todayApps,
+    Map<String, Uint8List>? appIcons,
+    bool? hasUsagePermission,
+    Object? suggestedTrimAt = _sentinel,
+    Object? live = _sentinel,
+    Kind? kind,
+    TimerMode? timerMode,
+    int? timerMinutes,
+    int? breakMinutes,
+    int? studyDayHour,
+    int? forgottenThresholdMinutes,
+    bool? hideWidgetNotes,
+    Object? lastBackupAt = _sentinel,
+    Object? selectedTopicId = _sentinel,
+    String? noteDraft,
+    int? tab,
+    Object? historyFilterTopicId = _sentinel,
+    Object? justSaved = _sentinel,
+    Object? breakOffer = _sentinel,
+    Object? dismissedForgottenId = _sentinel,
+    Object? undoableSession = _sentinel,
+    bool? busy,
+    bool? loaded,
+    DateTime? now,
+    FocusAudioState? audio,
+    Object? notice = _sentinel,
+    Object? error = _sentinel,
+  }) => StillState(
+    sessions: sessions ?? this.sessions,
+    topics: topics ?? this.topics,
+    screenDays: screenDays ?? this.screenDays,
+    todayApps: todayApps ?? this.todayApps,
+    appIcons: appIcons ?? this.appIcons,
+    hasUsagePermission: hasUsagePermission ?? this.hasUsagePermission,
+    suggestedTrimAt: identical(suggestedTrimAt, _sentinel)
+        ? this.suggestedTrimAt
+        : suggestedTrimAt as DateTime?,
+    live: identical(live, _sentinel) ? this.live : live as Session?,
+    kind: kind ?? this.kind,
+    timerMode: timerMode ?? this.timerMode,
+    timerMinutes: timerMinutes ?? this.timerMinutes,
+    breakMinutes: breakMinutes ?? this.breakMinutes,
+    studyDayHour: studyDayHour ?? this.studyDayHour,
+    forgottenThresholdMinutes:
+        forgottenThresholdMinutes ?? this.forgottenThresholdMinutes,
+    hideWidgetNotes: hideWidgetNotes ?? this.hideWidgetNotes,
+    lastBackupAt: identical(lastBackupAt, _sentinel)
+        ? this.lastBackupAt
+        : lastBackupAt as DateTime?,
+    selectedTopicId: identical(selectedTopicId, _sentinel)
+        ? this.selectedTopicId
+        : selectedTopicId as int?,
+    noteDraft: noteDraft ?? this.noteDraft,
+    tab: tab ?? this.tab,
+    historyFilterTopicId: identical(historyFilterTopicId, _sentinel)
+        ? this.historyFilterTopicId
+        : historyFilterTopicId as int?,
+    justSaved: identical(justSaved, _sentinel)
+        ? this.justSaved
+        : justSaved as Session?,
+    breakOffer: identical(breakOffer, _sentinel)
+        ? this.breakOffer
+        : breakOffer as BreakOffer?,
+    dismissedForgottenId: identical(dismissedForgottenId, _sentinel)
+        ? this.dismissedForgottenId
+        : dismissedForgottenId as int?,
+    undoableSession: identical(undoableSession, _sentinel)
+        ? this.undoableSession
+        : undoableSession as Session?,
+    busy: busy ?? this.busy,
+    loaded: loaded ?? this.loaded,
+    now: now ?? this.now,
+    audio: audio ?? this.audio,
+    notice: identical(notice, _sentinel) ? this.notice : notice as String?,
+    error: identical(error, _sentinel) ? this.error : error as String?,
+  );
+}
+
+const Object _sentinel = Object();
+
+final stillControllerProvider = NotifierProvider<StillController, StillState>(
+  StillController.new,
+);
+
+class StillController extends Notifier<StillState> {
+  static const channel = MethodChannel('still/log');
+  Timer? _tick;
+  bool _refreshPending = false;
+  bool _completingCountdown = false;
+
+  @override
+  StillState build() {
+    ref.onDispose(() {
+      _tick?.cancel();
+      channel.setMethodCallHandler(null);
+    });
+    channel.setMethodCallHandler((call) async {
+      if (call.method == 'changed') await sync();
+    });
+    Future.microtask(() => sync());
+    return StillState(now: DateTime.now());
+  }
+
+  void clearMessages() {
+    if (state.notice != null || state.error != null) {
+      state = state.copyWith(notice: null, error: null);
+    }
+  }
+
+  void clearUndo() {
+    if (state.undoableSession != null) {
+      state = state.copyWith(undoableSession: null);
+    }
+  }
+
+  void setTab(int index) {
+    state = state.copyWith(tab: index, now: DateTime.now());
+  }
+
+  void openHistoryForKind(Kind kind) {
+    state = state.copyWith(
+      tab: 3,
+      historyFilterTopicId: kind == Kind.study ? -1 : -2,
+      now: DateTime.now(),
+    );
+  }
+
+  void setKind(Kind kind) {
+    state = state.copyWith(kind: kind, selectedTopicId: null);
+  }
+
+  void setTimerMode(TimerMode mode) {
+    state = state.copyWith(
+      timerMode: mode == TimerMode.stopwatch
+          ? TimerMode.stopwatch
+          : TimerMode.countdown,
+    );
+  }
+
+  void setTimerIntervals({required int focusMinutes, int? breakMinutes}) {
+    state = state.copyWith(
+      timerMinutes: focusMinutes.clamp(1, 240),
+      breakMinutes: (breakMinutes ?? state.breakMinutes).clamp(0, 60),
+    );
+  }
+
+  Future<void> setStudyDayHour(int hour) async {
+    final clamped = hour.clamp(0, 6);
+    state = state.copyWith(studyDayHour: clamped);
+    await sync('setSetting', {'key': 'study_day_hour', 'value': '$clamped'});
+  }
+
+  Future<void> setForgottenThreshold(int minutes) async {
+    final clamped = minutes.clamp(30, 720);
+    state = state.copyWith(forgottenThresholdMinutes: clamped);
+    await sync('setSetting', {'key': 'forgotten_minutes', 'value': '$clamped'});
+  }
+
+  Future<void> setHideWidgetNotes(bool hide) async {
+    state = state.copyWith(hideWidgetNotes: hide);
+    await sync('setSetting', {
+      'key': 'hide_widget_notes',
+      'value': hide ? '1' : '0',
+    });
+  }
+
+  void selectTopic(int? topicId, {Kind? kind}) {
+    state = state.copyWith(kind: kind ?? state.kind, selectedTopicId: topicId);
+  }
+
+  void setNoteDraft(String note) {
+    state = state.copyWith(noteDraft: note);
+  }
+
+  void setHistoryFilter(int? topicOrKindId) {
+    state = state.copyWith(historyFilterTopicId: topicOrKindId);
+  }
+
+  void dismissReflection() {
+    state = state.copyWith(justSaved: null);
+  }
+
+  void dismissBreakOffer() {
+    state = state.copyWith(breakOffer: null);
+  }
+
+  void keepRunningForgotten() {
+    final active = state.live;
+    if (active != null) {
+      state = state.copyWith(dismissedForgottenId: active.id);
+    }
+  }
+
+  void onLifecycleChanged(bool resumed) {
+    if (resumed) {
+      sync('syncScreenTime');
+    } else {
+      _tick?.cancel();
+    }
+  }
+
+  void _scheduleTick() {
+    _tick?.cancel();
+    final active = state.live;
+    final period = active != null && !active.isPaused
+        ? const Duration(seconds: 1)
+        : const Duration(seconds: 30);
+    _tick = Timer.periodic(period, (_) {
+      final next = DateTime.now();
+      final currLive = state.live;
+      if (currLive != null &&
+          !currLive.isPaused &&
+          currLive.targetDuration != null &&
+          currLive.remaining(next) == Duration.zero &&
+          !_completingCountdown) {
+        _handleCountdownReachedZero(currLive, next);
+        return;
+      }
+      if (studyDateOf(state.now, state.studyDayHour) !=
+              studyDateOf(next, state.studyDayHour) ||
+          (currLive != null && !currLive.isPaused && state.tab == 0)) {
+        state = state.copyWith(now: next);
+      }
+    });
+  }
+
+  Future<void> _handleCountdownReachedZero(Session active, DateTime at) async {
+    _completingCountdown = true;
+    try {
+      HapticFeedback.mediumImpact();
+      await sync('stop', {'id': active.id});
+      if (!active.isBreak) {
+        final suggestedBreak =
+            active.breakDuration ??
+            (active.targetDuration != null &&
+                    active.targetDuration!.inMinutes >= 20
+                ? const Duration(minutes: 5)
+                : Duration.zero);
+        if (suggestedBreak > Duration.zero) {
+          state = state.copyWith(
+            breakOffer: BreakOffer(
+              kind: active.kind,
+              breakDuration: suggestedBreak,
+              completedDuration: active.targetDuration ?? active.elapsed(at),
+              topicName: active.resolvedTopicName(state.topicById),
+            ),
+          );
+        }
+      } else {
+        state = state.copyWith(notice: 'Break finished. Ready when you are.');
+      }
+    } finally {
+      _completingCountdown = false;
+    }
+  }
+
+  void _applySnapshot(dynamic raw) {
+    final List<dynamic> rawSessions;
+    final List<dynamic> rawTopics;
+    final List<dynamic> rawScreenDays;
+    final List<dynamic> rawTodayApps;
+    final bool permission;
+    final int? suggestedTrimMs;
+    final Map<dynamic, dynamic>? settings;
+    final Map<dynamic, dynamic>? rawAudio;
+
+    if (raw is Map) {
+      rawSessions = (raw['sessions'] as List?) ?? const [];
+      rawTopics = (raw['topics'] as List?) ?? const [];
+      rawScreenDays = (raw['screenDays'] as List?) ?? const [];
+      rawTodayApps = (raw['todayApps'] as List?) ?? const [];
+      permission = raw['hasUsagePermission'] == true;
+      suggestedTrimMs = (raw['suggestedTrimAt'] as num?)?.toInt();
+      settings = raw['settings'] as Map?;
+      rawAudio = raw['audio'] as Map?;
+    } else if (raw is List) {
+      rawSessions = raw;
+      rawTopics = const [];
+      rawScreenDays = const [];
+      rawTodayApps = const [];
+      permission = false;
+      suggestedTrimMs = null;
+      settings = null;
+      rawAudio = null;
+    } else {
+      rawSessions = const [];
+      rawTopics = const [];
+      rawScreenDays = const [];
+      rawTodayApps = const [];
+      permission = false;
+      suggestedTrimMs = null;
+      settings = null;
+      rawAudio = null;
+    }
+
+    final updatedSessions = rawSessions
+        .map((r) => Session.decode(r as Map))
+        .toList();
+    final updatedTopics = rawTopics.map((r) => Topic.decode(r as Map)).toList();
+    final updatedScreenDays = rawScreenDays
+        .map((r) => ScreenDay.decode(r as Map))
+        .toList();
+    final updatedTodayApps = rawTodayApps
+        .map((r) => AppUsage.decode(r as Map))
+        .toList();
+
+    final active = updatedSessions.where((s) => s.end == null).firstOrNull;
+    final prevLive = state.live;
+    Session? newlyStopped;
+    if (prevLive != null && active == null) {
+      newlyStopped = updatedSessions
+          .where((s) => s.id == prevLive.id && s.end != null)
+          .firstOrNull;
+    }
+
+    final validTopicIds = {
+      for (final t in updatedTopics)
+        if (!t.archived) t.id,
+    };
+
+    final nextSelectedTopic =
+        state.selectedTopicId != null &&
+            validTopicIds.contains(state.selectedTopicId)
+        ? state.selectedTopicId
+        : null;
+
+    var nextJustSaved = state.justSaved;
+    if (active != null) {
+      nextJustSaved = null;
+    } else if (newlyStopped != null && !newlyStopped.isBreak) {
+      nextJustSaved = newlyStopped;
+    } else if (nextJustSaved != null) {
+      nextJustSaved = updatedSessions
+          .where((s) => s.id == nextJustSaved!.id)
+          .firstOrNull;
+    }
+
+    final backupMs = (settings?['lastBackupAt'] as num?)?.toInt();
+
+    state = state.copyWith(
+      now: DateTime.now(),
+      loaded: true,
+      sessions: updatedSessions,
+      topics: updatedTopics,
+      screenDays: updatedScreenDays,
+      todayApps: updatedTodayApps,
+      hasUsagePermission: permission,
+      suggestedTrimAt: suggestedTrimMs == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(suggestedTrimMs),
+      studyDayHour:
+          (settings?['studyDayHour'] as num?)?.toInt() ?? state.studyDayHour,
+      forgottenThresholdMinutes:
+          (settings?['forgottenMinutes'] as num?)?.toInt() ??
+          state.forgottenThresholdMinutes,
+      hideWidgetNotes:
+          settings?['hideWidgetNotes'] as bool? ?? state.hideWidgetNotes,
+      lastBackupAt: backupMs == null
+          ? state.lastBackupAt
+          : DateTime.fromMillisecondsSinceEpoch(backupMs),
+      noteDraft: (prevLive != null && active == null) ? '' : state.noteDraft,
+      live: active,
+      kind: active?.kind ?? state.kind,
+      selectedTopicId: nextSelectedTopic,
+      justSaved: nextJustSaved,
+      breakOffer: active != null ? null : state.breakOffer,
+      audio: rawAudio == null ? state.audio : FocusAudioState.decode(rawAudio),
+    );
+  }
+
+  Future<void> sync([
+    String action = 'read',
+    Map<String, dynamic>? data,
+  ]) async {
+    if (state.busy) {
+      if (action == 'read' || action == 'syncScreenTime') {
+        _refreshPending = true;
+      }
+      return;
+    }
+    state = state.copyWith(busy: true);
+    try {
+      final raw = await channel.invokeMethod<dynamic>(action, data);
+      _applySnapshot(raw);
+      _scheduleTick();
+      if (action != 'read' &&
+          action != 'syncScreenTime' &&
+          action != 'setSetting') {
+        HapticFeedback.selectionClick();
+      }
+    } catch (e) {
+      final message = e is PlatformException ? e.message : null;
+      state = state.copyWith(
+        error: message ?? 'Could not load your sessions. Try again on Android.',
+      );
+    } finally {
+      state = state.copyWith(busy: false);
+      if (_refreshPending) {
+        _refreshPending = false;
+        sync();
+      }
+    }
+  }
+
+  Future<void> startFocus({Topic? overrideTopic, Kind? overrideKind}) async {
+    final targetTopic = overrideTopic ?? state.selectedTopic;
+    final targetKind = overrideKind ?? overrideTopic?.kind ?? state.kind;
+    if (state.isTimerMode) {
+      await _requestNotificationPermissionSilently();
+    }
+    final int? targetMs = state.isTimerMode ? state.timerMinutes * 60000 : null;
+    final int? breakMs = state.isTimerMode && state.breakMinutes > 0
+        ? state.breakMinutes * 60000
+        : null;
+    final modeName = state.isTimerMode
+        ? (state.breakMinutes > 0
+              ? TimerMode.pomodoro.name
+              : TimerMode.countdown.name)
+        : TimerMode.stopwatch.name;
+
+    if (overrideTopic != null || overrideKind != null) {
+      state = state.copyWith(
+        kind: targetKind,
+        selectedTopicId: overrideTopic?.id,
+        tab: 0,
+      );
+    }
+    await sync('start', {
+      'kind': targetKind.name,
+      'title': overrideTopic != null ? '' : state.noteDraft,
+      'topicId': targetTopic?.id,
+      'mode': modeName,
+      'targetMs': ?targetMs,
+      'breakMs': ?breakMs,
+      'isBreak': false,
+    });
+  }
+
+  Future<void> continueFromLast(Session last) async {
+    final topic = last.topicId != null ? state.topicById[last.topicId!] : null;
+    await startFocus(overrideTopic: topic, overrideKind: last.kind);
+  }
+
+  Future<void> startBreak(Duration duration) async {
+    state = state.copyWith(breakOffer: null);
+    await _requestNotificationPermissionSilently();
+    await sync('start', {
+      'kind': state.kind.name,
+      'title': 'Break',
+      'mode': TimerMode.countdown.name,
+      'targetMs': duration.inMilliseconds,
+      'isBreak': true,
+    });
+  }
+
+  Future<void> pauseSession() async {
+    final active = state.live;
+    if (active == null || active.isPaused) return;
+    await sync('pause', {'id': active.id});
+  }
+
+  Future<void> resumeSession() async {
+    final active = state.live;
+    if (active == null || !active.isPaused) return;
+    await sync('resume', {'id': active.id});
+  }
+
+  Future<void> stopSession({DateTime? trimAt}) async {
+    final active = state.live;
+    if (active == null) return;
+    await sync('stop', {
+      'id': active.id,
+      if (trimAt != null) 'trimAt': trimAt.millisecondsSinceEpoch,
+    });
+  }
+
+  Future<void> discardLiveSession() async {
+    final active = state.live;
+    if (active == null) return;
+    await sync('discard', {'id': active.id});
+    state = state.copyWith(notice: 'Discarded forgotten timer.');
+  }
+
+  Future<void> deleteSessionWithUndo(Session session) async {
+    if (session.end == null) return;
+    state = state.copyWith(undoableSession: session);
+    await sync('delete', {'id': session.id});
+    state = state.copyWith(
+      notice: 'Removed ${brief(session.elapsed(state.now))} session.',
+    );
+  }
+
+  Future<void> undoDeleteSession() async {
+    final removed = state.undoableSession;
+    if (removed == null) return;
+    state = state.copyWith(undoableSession: null);
+    await sync('restoreSession', removed.toRestorePayload());
+  }
+
+  Future<void> togglePinTopic(Topic topic) async {
+    await sync('togglePinTopic', {'id': topic.id});
+  }
+
+  Future<void> _requestNotificationPermissionSilently() async {
+    try {
+      await channel.invokeMethod<dynamic>('requestNotificationPermission');
+    } catch (_) {}
+  }
+
+  Future<List<AppUsage>> fetchAppsRange(String fromKey, String toKey) async {
+    try {
+      final rows = await channel.invokeListMethod<dynamic>(
+        'screenAppsForRange',
+        {'fromDateKey': fromKey, 'toDateKey': toKey},
+      );
+      if (rows == null) return const [];
+      return rows.map((r) => AppUsage.decode(r as Map)).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> requestIcons(List<String> packages) async {
+    try {
+      final res = await channel.invokeMapMethod<String, dynamic>(
+        'getAppIcons',
+        {'packages': packages},
+      );
+      if (res == null || res.isEmpty) return;
+      final next = Map<String, Uint8List>.from(state.appIcons);
+      for (final entry in res.entries) {
+        if (entry.value is Uint8List) {
+          next[entry.key] = entry.value as Uint8List;
+        }
+      }
+      state = state.copyWith(appIcons: next);
+    } catch (_) {}
+  }
+
+  Future<void> openUsageSettings() async {
+    try {
+      await channel.invokeMethod<dynamic>('openUsageSettings');
+    } catch (_) {}
+  }
+
+  Future<void> runExportAction(String method) async {
+    try {
+      final res = await channel.invokeMapMethod<String, dynamic>(method);
+      if (res == null || res['cancelled'] == true) return;
+      if (method == 'exportJson') {
+        if (res['state'] != null) _applySnapshot(res['state']);
+        state = state.copyWith(
+          notice:
+              'Exported ${res['sessionsCount'] ?? 0} sessions to JSON backup.',
+        );
+      } else if (method == 'exportCsv') {
+        state = state.copyWith(
+          notice: 'Exported ${res['sessionsCount'] ?? 0} sessions to CSV.',
+        );
+      }
+    } catch (e) {
+      final msg = e is PlatformException ? e.message : null;
+      state = state.copyWith(error: msg ?? 'Export failed.');
+    }
+  }
+
+  Future<ImportPreview?> previewImportBackup() async {
+    try {
+      final res = await channel.invokeMapMethod<String, dynamic>(
+        'previewImportJson',
+      );
+      if (res == null || res['cancelled'] == true) return null;
+      return ImportPreview(
+        topicsCount: (res['topicsCount'] as num?)?.toInt() ?? 0,
+        newTopicsCount: (res['newTopicsCount'] as num?)?.toInt() ?? 0,
+        sessionsCount: (res['sessionsCount'] as num?)?.toInt() ?? 0,
+        newSessionsCount: (res['newSessionsCount'] as num?)?.toInt() ?? 0,
+        skippedSessionsCount:
+            (res['skippedSessionsCount'] as num?)?.toInt() ?? 0,
+        screenDaysCount: (res['screenDaysCount'] as num?)?.toInt() ?? 0,
+      );
+    } catch (e) {
+      final msg = e is PlatformException ? e.message : null;
+      state = state.copyWith(error: msg ?? 'Could not read backup file.');
+      return null;
+    }
+  }
+
+  Future<void> confirmImportBackup() async {
+    try {
+      final res = await channel.invokeMapMethod<String, dynamic>(
+        'confirmImportJson',
+      );
+      if (res == null || res['cancelled'] == true) return;
+      if (res['state'] != null) _applySnapshot(res['state']);
+      final imported = res['importedSessions'] ?? 0;
+      final importedTopics = res['importedTopics'] ?? 0;
+      final skipped = res['skippedSessions'] ?? 0;
+      state = state.copyWith(
+        notice:
+            'Restored $imported sessions, $importedTopics topics'
+            '${skipped > 0 ? ' ($skipped overlapping skipped)' : ''}.',
+      );
+    } catch (e) {
+      final msg = e is PlatformException ? e.message : null;
+      state = state.copyWith(error: msg ?? 'Restore failed.');
+    }
+  }
+
+  Future<void> playAudio([String? trackId]) async {
+    final targetId = trackId ?? state.audio.trackId;
+    try {
+      final res = await channel.invokeMapMethod<String, dynamic>('audioPlay', {
+        'trackId': targetId,
+        'volume': state.audio.volume,
+      });
+      if (res != null) {
+        state = state.copyWith(audio: FocusAudioState.decode(res));
+      } else {
+        state = state.copyWith(
+          audio: state.audio.copyWith(trackId: targetId, isPlaying: true),
+        );
+      }
+      HapticFeedback.selectionClick();
+    } catch (_) {
+      state = state.copyWith(
+        audio: state.audio.copyWith(trackId: targetId, isPlaying: true),
+      );
+    }
+  }
+
+  Future<void> pauseAudio() async {
+    try {
+      final res = await channel.invokeMapMethod<String, dynamic>('audioPause');
+      if (res != null) {
+        state = state.copyWith(audio: FocusAudioState.decode(res));
+      } else {
+        state = state.copyWith(audio: state.audio.copyWith(isPlaying: false));
+      }
+      HapticFeedback.selectionClick();
+    } catch (_) {
+      state = state.copyWith(audio: state.audio.copyWith(isPlaying: false));
+    }
+  }
+
+  Future<void> toggleAudio() =>
+      state.audio.isPlaying ? pauseAudio() : playAudio();
+
+  Future<void> setAudioVolume(double volume) async {
+    final clamped = volume.clamp(0.0, 1.0);
+    state = state.copyWith(audio: state.audio.copyWith(volume: clamped));
+    try {
+      final res = await channel.invokeMapMethod<String, dynamic>(
+        'audioVolume',
+        {'volume': clamped},
+      );
+      if (res != null) {
+        state = state.copyWith(audio: FocusAudioState.decode(res));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> setAudioSyncWithTimer(bool enabled) async {
+    state = state.copyWith(audio: state.audio.copyWith(syncWithTimer: enabled));
+    try {
+      final res = await channel.invokeMapMethod<String, dynamic>(
+        'audioSyncTimer',
+        {'enabled': enabled},
+      );
+      if (res != null) {
+        state = state.copyWith(audio: FocusAudioState.decode(res));
+      }
+    } catch (_) {}
+  }
+}
