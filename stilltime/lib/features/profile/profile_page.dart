@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../core/data/app_updater.dart';
 import '../../core/data/cloud_sync.dart';
 import '../../core/data/still_controller.dart';
 import '../../core/models/session.dart';
@@ -670,7 +669,7 @@ class ProfilePage extends ConsumerWidget {
                                         state.updateInfo != null &&
                                             state.updateInfo!.isUpdateAvailable
                                         ? 'Update v${state.updateInfo!.latestVersion} available!'
-                                        : 'v${AppUpdateService.currentVersion} (${AppUpdateService.currentBuild}) · GitHub releases',
+                                        : 'v${state.appVersion} (${state.appBuild}) · GitHub releases',
                                     onTap: () {
                                       Navigator.pop(context);
                                       onOpenSettings?.call();

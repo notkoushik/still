@@ -39,7 +39,11 @@ class AppUpdateService {
   static const String releasesPageUrl =
       'https://github.com/notkoushik/still/releases';
 
-  static Future<AppUpdateInfo> checkForUpdate({http.Client? client}) async {
+  static Future<AppUpdateInfo> checkForUpdate({
+    http.Client? client,
+    String currentVersion = currentVersion,
+    int currentBuild = currentBuild,
+  }) async {
     final httpClient = client ?? http.Client();
     final ownsClient = client == null;
     try {
@@ -56,7 +60,7 @@ class AppUpdateService {
           .timeout(const Duration(seconds: 12));
 
       if (res.statusCode == 404) {
-        return const AppUpdateInfo(
+        return AppUpdateInfo(
           currentVersion: currentVersion,
           currentBuild: currentBuild,
           latestVersion: currentVersion,

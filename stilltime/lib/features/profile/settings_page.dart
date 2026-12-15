@@ -191,11 +191,11 @@ class SettingsPage extends ConsumerWidget {
                             ),
                           ),
                           const SizedBox(width: 12),
-                          const Expanded(
+                          Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Text(
+                                const Text(
                                   'CI/CD App Updates',
                                   style: TextStyle(
                                     fontFamily: displayFont,
@@ -204,8 +204,11 @@ class SettingsPage extends ConsumerWidget {
                                   ),
                                 ),
                                 Text(
-                                  'Current: v${AppUpdateService.currentVersion} (${AppUpdateService.currentBuild}) · notkoushik/still',
-                                  style: TextStyle(color: muted, fontSize: 12),
+                                  'Current: v${state.appVersion} (Build ${state.appBuild}) · notkoushik/still',
+                                  style: const TextStyle(
+                                    color: muted,
+                                    fontSize: 12,
+                                  ),
                                 ),
                               ],
                             ),

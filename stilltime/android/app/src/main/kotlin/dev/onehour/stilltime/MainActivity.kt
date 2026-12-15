@@ -1013,7 +1013,10 @@ private class Store(ctx: Context) : SQLiteOpenHelper(ctx, "still.db", null, 6) {
         }
         val notificationsGranted = hasNotificationsPermission(context)
         val exactAlarmsGranted = hasExactAlarmPermission(context)
+        val (pkgVersion, pkgBuild) = readAppVersion(context)
         return mapOf(
+            "appVersion" to pkgVersion,
+            "appBuild" to pkgBuild,
             "sessions" to rows,
             "topics" to topics(),
             "hasUsagePermission" to ScreenTime.hasPermission(context),
@@ -1043,6 +1046,25 @@ private class Store(ctx: Context) : SQLiteOpenHelper(ctx, "still.db", null, 6) {
             )
         )
     }
+
+    private fun readAppVersion(context: Context): Pair<String, Int> = runCatching {
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(
+                context.packageName,
+                PackageManager.PackageInfoFlags.of(0)
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0)
+        }
+        val code = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode.toInt()
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode
+        }
+        Pair(info.versionName ?: "0.3.0", code)
+    }.getOrDefault(Pair("0.3.0", 3))
 
     private fun hasNotificationsPermission(context: Context): Boolean {
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

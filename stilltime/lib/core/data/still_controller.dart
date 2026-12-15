@@ -186,6 +186,8 @@ class StillState {
     this.checkingUpdate = false,
     this.updateInfo,
     this.updateDownloadProgress,
+    this.appVersion = AppUpdateService.currentVersion,
+    this.appBuild = AppUpdateService.currentBuild,
     this.notice,
     this.error,
   });
@@ -233,6 +235,8 @@ class StillState {
   final bool checkingUpdate;
   final AppUpdateInfo? updateInfo;
   final double? updateDownloadProgress;
+  final String appVersion;
+  final int appBuild;
   final String? notice;
   final String? error;
 
@@ -332,6 +336,8 @@ class StillState {
     bool? checkingUpdate,
     Object? updateInfo = _sentinel,
     Object? updateDownloadProgress = _sentinel,
+    String? appVersion,
+    int? appBuild,
     Object? notice = _sentinel,
     Object? error = _sentinel,
   }) => StillState(
@@ -400,6 +406,8 @@ class StillState {
     updateDownloadProgress: identical(updateDownloadProgress, _sentinel)
         ? this.updateDownloadProgress
         : updateDownloadProgress as double?,
+    appVersion: appVersion ?? this.appVersion,
+    appBuild: appBuild ?? this.appBuild,
     notice: identical(notice, _sentinel) ? this.notice : notice as String?,
     error: identical(error, _sentinel) ? this.error : error as String?,
   );
@@ -533,7 +541,11 @@ class StillController extends Notifier<StillState> {
 
   void onLifecycleChanged(bool resumed) {
     if (resumed) {
-      sync('syncScreenTime');
+      sync('syncScreenTime').then((_) {
+        if (state.updateInfo?.isUpdateAvailable == true) {
+          checkForUpdates(quiet: true);
+        }
+      });
     } else {
       _tick?.cancel();
     }
@@ -604,6 +616,8 @@ class StillController extends Notifier<StillState> {
     final int? suggestedTrimMs;
     final Map<dynamic, dynamic>? settings;
     final Map<dynamic, dynamic>? rawAudio;
+    final String? pkgVersion;
+    final int? pkgBuild;
 
     if (raw is Map) {
       rawSessions = (raw['sessions'] as List?) ?? const [];
@@ -615,6 +629,8 @@ class StillController extends Notifier<StillState> {
       suggestedTrimMs = (raw['suggestedTrimAt'] as num?)?.toInt();
       settings = raw['settings'] as Map?;
       rawAudio = raw['audio'] as Map?;
+      pkgVersion = raw['appVersion'] as String?;
+      pkgBuild = (raw['appBuild'] as num?)?.toInt();
     } else if (raw is List) {
       rawSessions = raw;
       rawTopics = const [];
@@ -625,6 +641,8 @@ class StillController extends Notifier<StillState> {
       suggestedTrimMs = null;
       settings = null;
       rawAudio = null;
+      pkgVersion = null;
+      pkgBuild = null;
     } else {
       rawSessions = const [];
       rawTopics = const [];
@@ -635,6 +653,8 @@ class StillController extends Notifier<StillState> {
       suggestedTrimMs = null;
       settings = null;
       rawAudio = null;
+      pkgVersion = null;
+      pkgBuild = null;
     }
 
     final updatedSessions = rawSessions
@@ -736,6 +756,8 @@ class StillController extends Notifier<StillState> {
       justSaved: nextJustSaved,
       breakOffer: active != null ? null : state.breakOffer,
       audio: rawAudio == null ? state.audio : FocusAudioState.decode(rawAudio),
+      appVersion: pkgVersion ?? state.appVersion,
+      appBuild: pkgBuild ?? state.appBuild,
     );
     _initCloudIfConfigured(nextCloudUrl, nextCloudKey);
   }
@@ -1365,15 +1387,18 @@ class StillController extends Notifier<StillState> {
     if (state.checkingUpdate) return;
     state = state.copyWith(checkingUpdate: true);
     try {
-      final info = await AppUpdateService.checkForUpdate();
+      final info = await AppUpdateService.checkForUpdate(
+        currentVersion: state.appVersion,
+        currentBuild: state.appBuild,
+      );
       state = state.copyWith(
         checkingUpdate: false,
         updateInfo: info,
         notice: quiet && !info.isUpdateAvailable
             ? state.notice
             : (info.isUpdateAvailable
-                  ? 'New CI/CD build v${info.latestVersion} available!'
-                  : 'Still v${info.currentVersion} is up to date.'),
+                  ? 'New CI/CD build v${info.latestVersion} (Build ${info.latestBuild}) available!'
+                  : 'Still v${info.currentVersion} (Build ${info.currentBuild}) is up to date.'),
       );
     } catch (e) {
       state = state.copyWith(
