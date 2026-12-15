@@ -307,6 +307,33 @@ internal object Logbook {
             }
         }
     }
+
+    fun mergeCloudJson(context: Context, jsonRaw: String, result: MethodChannel.Result) {
+        val app = context.applicationContext
+        executor.execute {
+            try {
+                val s = db(app)
+                val summary = s.importJson(jsonRaw)
+                s.saveSetting("last_cloud_sync_at", System.currentTimeMillis().toString())
+                val rows = s.rows()
+                val live = rows.firstOrNull { it["end"] == null }
+                val snapshot = s.snapshot(app, rows, live)
+                refreshSurface(app, s, rows, live)
+                ui.post {
+                    result.success(
+                        mapOf(
+                            "importedTopics" to summary.first,
+                            "importedSessions" to summary.second,
+                            "skippedSessions" to summary.third,
+                            "state" to snapshot
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                ui.post { result.error("cloud_sync", e.message ?: "Could not merge cloud data.", null) }
+            }
+        }
+    }
 }
 
 class MainActivity : FlutterActivity() {
@@ -331,6 +358,11 @@ class MainActivity : FlutterActivity() {
                 "importJson" -> launchDocumentPicker(REQ_IMPORT_JSON, result)
                 "previewImportJson" -> launchDocumentPicker(REQ_PREVIEW_IMPORT, result)
                 "confirmImportJson" -> Logbook.confirmImportJson(this, result)
+                "mergeCloudJson" -> {
+                    val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
+                    val jsonRaw = args["json"] as? String ?: "{}"
+                    Logbook.mergeCloudJson(this, jsonRaw, result)
+                }
                 "openUsageSettings" -> {
                     ScreenTime.openUsageSettings(this)
                     result.success(true)
@@ -804,7 +836,11 @@ private class Store(ctx: Context) : SQLiteOpenHelper(ctx, "still.db", null, 6) {
                 "studyDayHour" to (settings["study_day_hour"]?.toIntOrNull() ?: 0),
                 "forgottenMinutes" to (settings["forgotten_minutes"]?.toIntOrNull() ?: 180),
                 "hideWidgetNotes" to (settings["hide_widget_notes"] == "1"),
-                "lastBackupAt" to settings["last_backup_at"]?.toLongOrNull()
+                "lastBackupAt" to settings["last_backup_at"]?.toLongOrNull(),
+                "cloudUrl" to (settings["supabase_url"] ?: ""),
+                "cloudKey" to (settings["supabase_key"] ?: ""),
+                "cloudSyncScreen" to (settings["cloud_sync_screen"] != "0"),
+                "lastCloudSyncAt" to settings["last_cloud_sync_at"]?.toLongOrNull()
             )
         )
     }

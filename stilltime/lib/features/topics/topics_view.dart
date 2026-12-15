@@ -783,6 +783,8 @@ class BackupSheet extends StatefulWidget {
     required this.hideWidgetNotes,
     required this.lastBackupAt,
     required this.now,
+    this.cloudUserEmail,
+    this.onOpenCloudSync,
     required this.onChangeStudyDayHour,
     required this.onChangeForgottenMinutes,
     required this.onChangeHideWidgetNotes,
@@ -800,6 +802,8 @@ class BackupSheet extends StatefulWidget {
   final bool hideWidgetNotes;
   final DateTime? lastBackupAt;
   final DateTime now;
+  final String? cloudUserEmail;
+  final VoidCallback? onOpenCloudSync;
   final ValueChanged<int> onChangeStudyDayHour;
   final ValueChanged<int> onChangeForgottenMinutes;
   final ValueChanged<bool> onChangeHideWidgetNotes;
@@ -968,6 +972,21 @@ class _BackupSheetState extends State<BackupSheet> {
             },
           ),
           const SizedBox(height: 12),
+          if (widget.onOpenCloudSync != null) ...[
+            _ActionTile(
+              icon: Icons.cloud_sync_rounded,
+              color: emerald,
+              title: 'Cloud sync (Supabase)',
+              subtitle: widget.cloudUserEmail != null
+                  ? 'Signed in as ${widget.cloudUserEmail}'
+                  : 'Sync sessions, topics & screen stats across devices',
+              onTap: () {
+                Navigator.pop(context);
+                widget.onOpenCloudSync!();
+              },
+            ),
+            const SizedBox(height: 10),
+          ],
           _ActionTile(
             icon: Icons.data_object_rounded,
             color: blue,

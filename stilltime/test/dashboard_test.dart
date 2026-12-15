@@ -780,4 +780,41 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets('opens Cloud Sync sheet cleanly from Settings & Backup', (
+    tester,
+  ) async {
+    const channel = MethodChannel('still/log');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      return {
+        'sessions': const [],
+        'topics': const [],
+        'hasUsagePermission': false,
+        'screenDays': const [],
+        'todayApps': const [],
+      };
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await tester.pumpWidget(const StillApp());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.tune_rounded));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Cloud sync (Supabase)'),
+      150,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(find.text('Cloud sync (Supabase)'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cloud Sync'), findsOneWidget);
+    expect(find.text('Supabase Project URL'), findsOneWidget);
+    expect(find.text('Save Supabase project'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+  });
 }

@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:stilltime/core/data/cloud_sync.dart';
 import 'package:stilltime/core/models/session.dart';
 
 void main() {
@@ -264,5 +266,52 @@ void main() {
     expect(slices[10].screen, const Duration(minutes: 15));
     expect(slices[14].work, const Duration(minutes: 50));
     expect(slices[14].screen, const Duration(minutes: 25));
+  });
+
+  test('encodes & merges Still Supabase cloud sync payloads cleanly', () {
+    final topic = Topic(
+      id: 7,
+      name: 'SQL',
+      kind: Kind.study,
+      colorValue: 0xff2c7be5,
+      goalMinutes: 180,
+      createdAt: DateTime(2026, 12, 1),
+    );
+    final session = Session(
+      3,
+      Kind.study,
+      'Joins',
+      DateTime(2026, 12, 15, 9, 0),
+      DateTime(2026, 12, 15, 9, 45),
+      topicId: 7,
+      focus: FocusLevel.deep,
+      nextStep: 'Review window functions',
+      accumulatedMs: 45 * 60000,
+    );
+    final topicRows = CloudSyncService.encodeTopicsRows([
+      topic,
+    ], userId: 'user-1');
+    final sessionRows = CloudSyncService.encodeSessionsRows(
+      [session],
+      topicById: {7: topic},
+      userId: 'user-1',
+    );
+    expect(topicRows.single['client_key'], 'study:sql');
+    expect(sessionRows.single['topic_client_key'], 'study:sql');
+
+    final merged =
+        jsonDecode(
+              CloudSyncService.buildMergeJsonFromCloudRows(
+                topics: topicRows,
+                sessions: sessionRows,
+                screenDays: const [],
+              ),
+            )
+            as Map<String, dynamic>;
+    final outTopics = merged['topics'] as List;
+    final outSessions = merged['sessions'] as List;
+    expect(outTopics.single['name'], 'SQL');
+    expect(outSessions.single['topicId'], outTopics.single['id']);
+    expect(outSessions.single['nextStep'], 'Review window functions');
   });
 }

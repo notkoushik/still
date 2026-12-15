@@ -9,6 +9,7 @@ import 'features/screentime/screen_time_view.dart';
 import 'features/timer/focus_sounds_sheet.dart';
 import 'features/timer/timer_sheets.dart';
 import 'features/timer/today_view.dart';
+import 'features/topics/cloud_sync_sheet.dart';
 import 'features/topics/topics_view.dart';
 
 class StillApp extends StatelessWidget {
@@ -219,6 +220,8 @@ class _DashboardState extends ConsumerState<Dashboard>
         hideWidgetNotes: s.hideWidgetNotes,
         lastBackupAt: s.lastBackupAt,
         now: s.now,
+        cloudUserEmail: s.cloudUserEmail,
+        onOpenCloudSync: _openCloudSyncSheet,
         onChangeStudyDayHour: ctrl.setStudyDayHour,
         onChangeForgottenMinutes: ctrl.setForgottenThreshold,
         onChangeHideWidgetNotes: ctrl.setHideWidgetNotes,
@@ -226,6 +229,15 @@ class _DashboardState extends ConsumerState<Dashboard>
         onExportCsv: () => ctrl.runExportAction('exportCsv'),
         onImportJson: _previewAndRestore,
       ),
+    );
+  }
+
+  void _openCloudSyncSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => const CloudSyncSheet(),
     );
   }
 

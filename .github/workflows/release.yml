@@ -65,9 +65,16 @@ jobs:
           fi
 
       - name: Build release APK & App Bundle
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
-          flutter build apk --release
-          flutter build appbundle --release
+          DART_DEFINES=""
+          if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_PUBLISHABLE_KEY" ]; then
+            DART_DEFINES="--dart-define=SUPABASE_URL=${SUPABASE_URL} --dart-define=SUPABASE_PUBLISHABLE_KEY=${SUPABASE_PUBLISHABLE_KEY}"
+          fi
+          flutter build apk --release $DART_DEFINES
+          flutter build appbundle --release $DART_DEFINES
 
       - name: Extract version metadata & stage release assets
         id: meta

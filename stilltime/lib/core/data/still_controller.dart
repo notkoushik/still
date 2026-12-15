@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' hide Session;
 import '../models/session.dart';
+import 'cloud_sync.dart';
 
 class BreakOffer {
   const BreakOffer({
@@ -144,6 +146,12 @@ class StillState {
     this.loaded = false,
     required this.now,
     this.audio = const FocusAudioState(),
+    this.cloudUrl = '',
+    this.cloudKey = '',
+    this.cloudSyncScreen = true,
+    this.lastCloudSyncAt,
+    this.cloudUserEmail,
+    this.cloudBusy = false,
     this.notice,
     this.error,
   });
@@ -179,8 +187,21 @@ class StillState {
   final bool loaded;
   final DateTime now;
   final FocusAudioState audio;
+  final String cloudUrl;
+  final String cloudKey;
+  final bool cloudSyncScreen;
+  final DateTime? lastCloudSyncAt;
+  final String? cloudUserEmail;
+  final bool cloudBusy;
   final String? notice;
   final String? error;
+
+  String get effectiveCloudUrl =>
+      CloudSyncService.instance.resolveUrl(cloudUrl);
+  String get effectiveCloudKey =>
+      CloudSyncService.instance.resolveKey(cloudKey);
+  bool get hasCloudProject =>
+      effectiveCloudUrl.isNotEmpty && effectiveCloudKey.isNotEmpty;
 
   Map<int, Topic> get topicById => {for (final t in topics) t.id: t};
 
@@ -259,6 +280,12 @@ class StillState {
     bool? loaded,
     DateTime? now,
     FocusAudioState? audio,
+    String? cloudUrl,
+    String? cloudKey,
+    bool? cloudSyncScreen,
+    Object? lastCloudSyncAt = _sentinel,
+    Object? cloudUserEmail = _sentinel,
+    bool? cloudBusy,
     Object? notice = _sentinel,
     Object? error = _sentinel,
   }) => StillState(
@@ -307,6 +334,16 @@ class StillState {
     loaded: loaded ?? this.loaded,
     now: now ?? this.now,
     audio: audio ?? this.audio,
+    cloudUrl: cloudUrl ?? this.cloudUrl,
+    cloudKey: cloudKey ?? this.cloudKey,
+    cloudSyncScreen: cloudSyncScreen ?? this.cloudSyncScreen,
+    lastCloudSyncAt: identical(lastCloudSyncAt, _sentinel)
+        ? this.lastCloudSyncAt
+        : lastCloudSyncAt as DateTime?,
+    cloudUserEmail: identical(cloudUserEmail, _sentinel)
+        ? this.cloudUserEmail
+        : cloudUserEmail as String?,
+    cloudBusy: cloudBusy ?? this.cloudBusy,
     notice: identical(notice, _sentinel) ? this.notice : notice as String?,
     error: identical(error, _sentinel) ? this.error : error as String?,
   );
@@ -572,6 +609,9 @@ class StillController extends Notifier<StillState> {
     }
 
     final backupMs = (settings?['lastBackupAt'] as num?)?.toInt();
+    final cloudSyncMs = (settings?['lastCloudSyncAt'] as num?)?.toInt();
+    final nextCloudUrl = settings?['cloudUrl'] as String? ?? state.cloudUrl;
+    final nextCloudKey = settings?['cloudKey'] as String? ?? state.cloudKey;
 
     state = state.copyWith(
       now: DateTime.now(),
@@ -594,6 +634,14 @@ class StillController extends Notifier<StillState> {
       lastBackupAt: backupMs == null
           ? state.lastBackupAt
           : DateTime.fromMillisecondsSinceEpoch(backupMs),
+      cloudUrl: nextCloudUrl,
+      cloudKey: nextCloudKey,
+      cloudSyncScreen:
+          settings?['cloudSyncScreen'] as bool? ?? state.cloudSyncScreen,
+      lastCloudSyncAt: cloudSyncMs == null
+          ? state.lastCloudSyncAt
+          : DateTime.fromMillisecondsSinceEpoch(cloudSyncMs),
+      cloudUserEmail: CloudSyncService.instance.currentUser?.email,
       noteDraft: (prevLive != null && active == null) ? '' : state.noteDraft,
       live: active,
       kind: active?.kind ?? state.kind,
@@ -602,6 +650,23 @@ class StillController extends Notifier<StillState> {
       breakOffer: active != null ? null : state.breakOffer,
       audio: rawAudio == null ? state.audio : FocusAudioState.decode(rawAudio),
     );
+    _initCloudIfConfigured(nextCloudUrl, nextCloudKey);
+  }
+
+  Future<void> _initCloudIfConfigured(
+    String storedUrl,
+    String storedKey,
+  ) async {
+    final svc = CloudSyncService.instance;
+    final effUrl = svc.resolveUrl(storedUrl);
+    final effKey = svc.resolveKey(storedKey);
+    if (effUrl.isEmpty || effKey.isEmpty) return;
+    final ok = await svc.ensureInitialized(effUrl, effKey);
+    if (!ok) return;
+    final email = svc.currentUser?.email;
+    if (email != state.cloudUserEmail) {
+      state = state.copyWith(cloudUserEmail: email);
+    }
   }
 
   Future<void> sync([
@@ -907,5 +972,183 @@ class StillController extends Notifier<StillState> {
         state = state.copyWith(audio: FocusAudioState.decode(res));
       }
     } catch (_) {}
+  }
+
+  Future<bool> saveCloudConfig(String url, String key) async {
+    final cleanUrl = url.trim();
+    final cleanKey = key.trim();
+    state = state.copyWith(cloudBusy: true);
+    try {
+      final ok = await CloudSyncService.instance.ensureInitialized(
+        cleanUrl,
+        cleanKey,
+      );
+      if (!ok) {
+        state = state.copyWith(
+          cloudBusy: false,
+          error: 'Enter a valid Supabase Project URL and Publishable key.',
+        );
+        return false;
+      }
+      await sync('setSetting', {'key': 'supabase_url', 'value': cleanUrl});
+      await sync('setSetting', {'key': 'supabase_key', 'value': cleanKey});
+      state = state.copyWith(
+        cloudUrl: cleanUrl,
+        cloudKey: cleanKey,
+        cloudUserEmail: CloudSyncService.instance.currentUser?.email,
+        cloudBusy: false,
+        notice: 'Supabase project connected.',
+      );
+      return true;
+    } catch (e) {
+      state = state.copyWith(
+        cloudBusy: false,
+        error: 'Could not connect to Supabase.',
+      );
+      return false;
+    }
+  }
+
+  Future<void> setCloudSyncScreen(bool enabled) async {
+    state = state.copyWith(cloudSyncScreen: enabled);
+    await sync('setSetting', {
+      'key': 'cloud_sync_screen',
+      'value': enabled ? '1' : '0',
+    });
+  }
+
+  Future<void> signInCloudPassword(String email, String password) async {
+    if (email.trim().isEmpty || password.isEmpty) {
+      state = state.copyWith(error: 'Enter your email and password.');
+      return;
+    }
+    state = state.copyWith(cloudBusy: true);
+    try {
+      await _ensureCloudReady();
+      await CloudSyncService.instance.signInWithPassword(email, password);
+      state = state.copyWith(
+        cloudBusy: false,
+        cloudUserEmail: CloudSyncService.instance.currentUser?.email,
+        notice: 'Signed in to Supabase.',
+      );
+      await syncWithSupabase();
+    } on AuthException catch (e) {
+      state = state.copyWith(cloudBusy: false, error: e.message);
+    } catch (e) {
+      state = state.copyWith(cloudBusy: false, error: e.toString());
+    }
+  }
+
+  Future<void> signUpCloudPassword(String email, String password) async {
+    if (email.trim().isEmpty || password.length < 6) {
+      state = state.copyWith(
+        error: 'Enter a valid email and a password of 6+ characters.',
+      );
+      return;
+    }
+    state = state.copyWith(cloudBusy: true);
+    try {
+      await _ensureCloudReady();
+      final res = await CloudSyncService.instance.signUpWithPassword(
+        email,
+        password,
+      );
+      final userEmail = res.session?.user.email;
+      state = state.copyWith(
+        cloudBusy: false,
+        cloudUserEmail: userEmail,
+        notice: userEmail != null
+            ? 'Account created and signed in.'
+            : 'Check your email to confirm your account, then sign in.',
+      );
+      if (userEmail != null) {
+        await syncWithSupabase();
+      }
+    } on AuthException catch (e) {
+      state = state.copyWith(cloudBusy: false, error: e.message);
+    } catch (e) {
+      state = state.copyWith(cloudBusy: false, error: e.toString());
+    }
+  }
+
+  Future<void> sendCloudMagicLink(String email) async {
+    if (email.trim().isEmpty) {
+      state = state.copyWith(error: 'Enter your email first.');
+      return;
+    }
+    state = state.copyWith(cloudBusy: true);
+    try {
+      await _ensureCloudReady();
+      await CloudSyncService.instance.sendMagicLink(email);
+      state = state.copyWith(
+        cloudBusy: false,
+        notice: 'Check your email for the Supabase sign-in link.',
+      );
+    } on AuthException catch (e) {
+      state = state.copyWith(cloudBusy: false, error: e.message);
+    } catch (e) {
+      state = state.copyWith(cloudBusy: false, error: e.toString());
+    }
+  }
+
+  Future<void> signOutCloud() async {
+    state = state.copyWith(cloudBusy: true);
+    try {
+      await CloudSyncService.instance.signOut();
+      state = state.copyWith(
+        cloudBusy: false,
+        cloudUserEmail: null,
+        notice: 'Signed out of Supabase.',
+      );
+    } catch (_) {
+      state = state.copyWith(cloudBusy: false, cloudUserEmail: null);
+    }
+  }
+
+  Future<void> syncWithSupabase() async {
+    if (state.cloudBusy) return;
+    state = state.copyWith(cloudBusy: true);
+    try {
+      await _ensureCloudReady();
+      final json = await CloudSyncService.instance.pushAndFetchMergeJson(
+        topics: state.topics,
+        sessions: state.sessions,
+        screenDays: state.screenDays,
+        syncScreenTime: state.cloudSyncScreen,
+      );
+      final res = await channel.invokeMapMethod<String, dynamic>(
+        'mergeCloudJson',
+        {'json': json},
+      );
+      if (res != null && res['state'] != null) {
+        _applySnapshot(res['state']);
+      }
+      final imported = res?['importedSessions'] ?? 0;
+      state = state.copyWith(
+        cloudBusy: false,
+        notice: imported > 0
+            ? 'Synced with Supabase ($imported new sessions pulled).'
+            : 'Synced cleanly with Supabase.',
+      );
+    } on PostgrestException catch (e) {
+      state = state.copyWith(cloudBusy: false, error: e.message);
+    } on AuthException catch (e) {
+      state = state.copyWith(cloudBusy: false, error: e.message);
+    } catch (e) {
+      state = state.copyWith(
+        cloudBusy: false,
+        error: e.toString().replaceFirst('Bad state: ', ''),
+      );
+    }
+  }
+
+  Future<void> _ensureCloudReady() async {
+    final ok = await CloudSyncService.instance.ensureInitialized(
+      state.effectiveCloudUrl,
+      state.effectiveCloudKey,
+    );
+    if (!ok) {
+      throw StateError('Connect your Supabase Project URL and key first.');
+    }
   }
 }
