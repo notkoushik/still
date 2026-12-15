@@ -8,6 +8,7 @@ import '../../core/models/session.dart';
 import '../../core/theme/design.dart';
 import '../timer/focus_sounds_sheet.dart';
 import '../topics/cloud_sync_sheet.dart';
+import 'auth_page.dart';
 
 class ProfilePage extends ConsumerWidget {
   const ProfilePage({super.key, this.onOpenSettings});
@@ -167,12 +168,12 @@ class ProfilePage extends ConsumerWidget {
         ? profile.displayName.trim()
         : (signedInEmail != null
               ? signedInEmail.split('@').first
-              : 'Your Still Space');
+              : 'Sign in to Still');
     final deviceStatus = profile.roleTitle.trim().isNotEmpty
         ? profile.roleTitle.trim()
         : (signedInEmail != null
               ? 'Synced · $signedInEmail'
-              : 'On this device');
+              : 'Sync sessions & profile via Supabase');
 
     final todayFocusLabel = todayFocus.inHours == 0
         ? '${todayFocus.inMinutes} min'
@@ -633,6 +634,27 @@ class ProfilePage extends ConsumerWidget {
                               child: Column(
                                 children: [
                                   _GroupedRow(
+                                    icon: signedInEmail != null
+                                        ? Icons.verified_user_outlined
+                                        : Icons.login_rounded,
+                                    title: signedInEmail != null
+                                        ? 'Account'
+                                        : 'Sign in or create account',
+                                    subtitle:
+                                        signedInEmail ??
+                                        'Sync across devices & protect your data',
+                                    onTap: () {
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) => const AuthPage(
+                                            allowOfflineContinue: false,
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                  _RowDivider(),
+                                  _GroupedRow(
                                     icon: Icons.cloud_outlined,
                                     title: 'Backup & sync',
                                     subtitle: signedInEmail != null
@@ -648,7 +670,7 @@ class ProfilePage extends ConsumerWidget {
                                         state.updateInfo != null &&
                                             state.updateInfo!.isUpdateAvailable
                                         ? 'Update v${state.updateInfo!.latestVersion} available!'
-                                        : 'v${AppUpdateService.currentVersion} · Check GitHub releases',
+                                        : 'v${AppUpdateService.currentVersion} (${AppUpdateService.currentBuild}) · GitHub releases',
                                     onTap: () {
                                       Navigator.pop(context);
                                       onOpenSettings?.call();

@@ -4,22 +4,6 @@ import '../../core/data/still_controller.dart';
 import '../../core/models/session.dart';
 import '../../core/theme/design.dart';
 
-class TopicSuggestion {
-  const TopicSuggestion(this.name, this.kind, this.color, this.goalMinutes);
-  final String name;
-  final Kind kind;
-  final int color;
-  final int goalMinutes;
-}
-
-const List<TopicSuggestion> starterTopicSuggestions = [
-  TopicSuggestion('DSA', Kind.study, 0xff2c7be5, 360),
-  TopicSuggestion('System Design', Kind.study, 0xff6366f1, 240),
-  TopicSuggestion('Coursework', Kind.study, 0xff0ea5e9, 300),
-  TopicSuggestion('Core App', Kind.work, 0xffeb7d3c, 600),
-  TopicSuggestion('Client Work', Kind.work, 0xfff59e0b, 480),
-];
-
 class TopicEditorSheet extends StatefulWidget {
   const TopicEditorSheet({
     this.topic,
@@ -280,9 +264,6 @@ Future<int?> showTopicPickerSheet({
   required Future<void> Function(Map<String, dynamic> payload) onCreateTopic,
 }) {
   final filtered = topics.where((t) => !t.archived && t.kind == kind).toList();
-  final suggestions = starterTopicSuggestions
-      .where((s) => s.kind == kind && !filtered.any((t) => t.name == s.name))
-      .toList();
 
   return showModalBottomSheet<int?>(
     context: context,
@@ -369,39 +350,14 @@ Future<int?> showTopicPickerSheet({
                   : null,
               onTap: () => Navigator.pop(ctx, t.id),
             ),
-          if (filtered.isEmpty && suggestions.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            const Text(
-              'Quick add a starter topic',
-              style: TextStyle(
-                color: muted,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
+          if (filtered.isEmpty)
+            const Padding(
+              padding: EdgeInsets.fromLTRB(8, 12, 8, 4),
+              child: Text(
+                'No topics in database yet. Tap New to create one.',
+                style: TextStyle(color: muted, fontSize: 13),
               ),
             ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final s in suggestions)
-                  ActionChip(
-                    avatar: TopicDot(Color(s.color), size: 8),
-                    label: Text(s.name),
-                    onPressed: () async {
-                      await onCreateTopic({
-                        'name': s.name,
-                        'kind': s.kind.name,
-                        'color': s.color,
-                        'goalMinutes': s.goalMinutes,
-                        'archived': false,
-                      });
-                      if (ctx.mounted) Navigator.pop(ctx);
-                    },
-                  ),
-              ],
-            ),
-          ],
         ],
       ),
     ),
@@ -418,7 +374,6 @@ class TopicsView extends StatefulWidget {
     required this.onCreateOrEdit,
     required this.onStartTopic,
     required this.onTogglePin,
-    required this.onQuickAddStarter,
   });
 
   final List<Topic> topics;
@@ -428,7 +383,6 @@ class TopicsView extends StatefulWidget {
   final Future<void> Function([Topic? topic]) onCreateOrEdit;
   final Future<void> Function(Topic topic) onStartTopic;
   final Future<void> Function(Topic topic) onTogglePin;
-  final Future<void> Function(TopicSuggestion suggestion) onQuickAddStarter;
 
   @override
   State<TopicsView> createState() => _TopicsViewState();
@@ -573,7 +527,7 @@ class _TopicsViewState extends State<TopicsView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Organize what you learn & build',
+                  'No topics yet',
                   style: TextStyle(
                     fontFamily: displayFont,
                     fontSize: 18,
@@ -582,21 +536,8 @@ class _TopicsViewState extends State<TopicsView> {
                 ),
                 const SizedBox(height: 6),
                 const Text(
-                  'Pin up to 3 subjects to start directly from your home screen widget, and set weekly targets.',
+                  'Create your first topic in the database to organize sessions, set weekly targets, and pin up to 3 on your home widget.',
                   style: TextStyle(color: muted, height: 1.4),
-                ),
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final s in starterTopicSuggestions)
-                      ActionChip(
-                        avatar: TopicDot(Color(s.color), size: 8),
-                        label: Text('+ ${s.name}'),
-                        onPressed: () => widget.onQuickAddStarter(s),
-                      ),
-                  ],
                 ),
                 const SizedBox(height: 16),
                 FilledButton.icon(

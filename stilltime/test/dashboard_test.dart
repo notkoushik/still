@@ -111,7 +111,13 @@ void main() {
 
       await tester.tap(find.text('Topics'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('+ DSA'));
+      expect(find.text('No topics yet'), findsOneWidget);
+      await tester.tap(find.text('Create custom topic'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'DSA');
+      await tester.ensureVisible(find.text('Create topic'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Create topic'));
       await tester.pumpAndSettle();
       expect(find.text('DSA'), findsOneWidget);
 
@@ -1095,6 +1101,50 @@ void main() {
       expect(rows, isEmpty);
       expect(find.textContaining('Paused study timer'), findsNothing);
       expect(find.text('Log a past session'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'opens AuthPage cleanly from Profile and shows zero starter mock chips',
+    (tester) async {
+      const channel = MethodChannel('still/log');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        return {
+          'sessions': const [],
+          'topics': const [],
+          'hasUsagePermission': false,
+          'screenDays': const [],
+          'todayApps': const [],
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      await tester.pumpWidget(const StillApp());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Topics'));
+      await tester.pumpAndSettle();
+      expect(find.text('No topics yet'), findsOneWidget);
+      expect(find.text('+ DSA'), findsNothing);
+
+      await tester.tap(find.byIcon(Icons.person_outline_rounded));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Sign in or create account'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign in or create account'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Sign in to Still'), findsWidgets);
+      expect(find.text('Email'), findsOneWidget);
+      expect(find.text('Password'), findsOneWidget);
+      expect(
+        find.text('https://cctxwodupxnibaymwrid.supabase.co'),
+        findsOneWidget,
+      );
 
       await tester.pumpWidget(const SizedBox());
     },

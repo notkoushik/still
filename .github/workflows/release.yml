@@ -2,12 +2,17 @@ name: Still Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches:
+      - main
+      - master
+    paths:
+      - 'stilltime/**'
+      - 'supabase/**'
+      - '.github/workflows/release.yml'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag name (leave blank to use pubspec version)'
+        description: 'Release tag name (leave blank for automatic version-build tag)'
         required: false
         default: ''
 
@@ -40,8 +45,36 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
+      - name: Check formatting & analyze
+        run: |
+          dart format --output=none --set-exit-if-changed lib test
+          flutter analyze --no-fatal-infos
+
       - name: Run unit & widget tests
         run: flutter test
+
+      - name: Resolve version & monotonically increasing CI build
+        id: meta
+        working-directory: .
+        shell: bash
+        run: |
+          VERSION_LINE=$(awk '/^version:/ {print $2}' stilltime/pubspec.yaml)
+          VERSION_NAME="${VERSION_LINE%%+*}"
+          if [[ "$VERSION_LINE" == *"+"* ]]; then
+            BASE_BUILD="${VERSION_LINE##*+}"
+          else
+            BASE_BUILD="1"
+          fi
+          CI_BUILD=$((BASE_BUILD + 100 + GITHUB_RUN_NUMBER))
+          INPUT_TAG="${{ github.event.inputs.tag }}"
+          if [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="v${VERSION_NAME}-b${CI_BUILD}"
+          fi
+          echo "version=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "build=${CI_BUILD}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
       - name: Configure Android release signing (if secrets are set)
         env:
@@ -69,49 +102,36 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
         run: |
-          DART_DEFINES=""
+          DART_DEFINES="--dart-define=APP_VERSION=${{ steps.meta.outputs.version }} --dart-define=APP_BUILD=${{ steps.meta.outputs.build }}"
           if [ -n "$SUPABASE_URL" ] && [ -n "$SUPABASE_PUBLISHABLE_KEY" ]; then
-            DART_DEFINES="--dart-define=SUPABASE_URL=${SUPABASE_URL} --dart-define=SUPABASE_PUBLISHABLE_KEY=${SUPABASE_PUBLISHABLE_KEY}"
+            DART_DEFINES="$DART_DEFINES --dart-define=SUPABASE_URL=${SUPABASE_URL} --dart-define=SUPABASE_PUBLISHABLE_KEY=${SUPABASE_PUBLISHABLE_KEY}"
           fi
-          flutter build apk --release $DART_DEFINES
-          flutter build appbundle --release $DART_DEFINES
+          flutter build apk --release --build-number=${{ steps.meta.outputs.build }} $DART_DEFINES
+          flutter build appbundle --release --build-number=${{ steps.meta.outputs.build }} $DART_DEFINES
 
-      - name: Extract version metadata & stage release assets
-        id: meta
+      - name: Stage release assets
         working-directory: .
         shell: bash
         run: |
-          VERSION_LINE=$(awk '/^version:/ {print $2}' stilltime/pubspec.yaml)
-          VERSION_NAME="${VERSION_LINE%%+*}"
-          if [[ "$VERSION_LINE" == *"+"* ]]; then
-            BUILD_NUMBER="${VERSION_LINE##*+}"
-          else
-            BUILD_NUMBER="1"
-          fi
-          INPUT_TAG="${{ github.event.inputs.tag }}"
-          if [ "${{ github.event_name }}" = "push" ]; then
-            TAG="${GITHUB_REF_NAME}"
-          elif [ -n "$INPUT_TAG" ]; then
-            TAG="$INPUT_TAG"
-          else
-            TAG="v${VERSION_NAME}"
-          fi
+          VERSION_NAME="${{ steps.meta.outputs.version }}"
+          BUILD_NUMBER="${{ steps.meta.outputs.build }}"
+          TAG="${{ steps.meta.outputs.tag }}"
+          APK_FILE="still-${VERSION_NAME}-b${BUILD_NUMBER}.apk"
+          AAB_FILE="still-${VERSION_NAME}-b${BUILD_NUMBER}.aab"
           mkdir -p dist
-          cp stilltime/build/app/outputs/flutter-apk/app-release.apk "dist/still-${VERSION_NAME}.apk"
-          cp stilltime/build/app/outputs/bundle/release/app-release.aab "dist/still-${VERSION_NAME}.aab"
+          cp stilltime/build/app/outputs/flutter-apk/app-release.apk "dist/${APK_FILE}"
+          cp stilltime/build/app/outputs/bundle/release/app-release.aab "dist/${AAB_FILE}"
           cat <<EOF > dist/version.json
           {
             "versionName": "${VERSION_NAME}",
             "buildNumber": ${BUILD_NUMBER},
             "tag": "${TAG}",
             "signedRelease": ${SIGNED_RELEASE},
-            "apkName": "still-${VERSION_NAME}.apk",
-            "apkUrl": "https://github.com/${{ github.repository }}/releases/download/${TAG}/still-${VERSION_NAME}.apk",
+            "apkName": "${APK_FILE}",
+            "apkUrl": "https://github.com/${{ github.repository }}/releases/download/${TAG}/${APK_FILE}",
             "releasedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           }
           EOF
-          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "version=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
 
       - name: Clean up temporary keystore files
         if: always()
@@ -121,7 +141,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: Still ${{ steps.meta.outputs.version }}
+          name: Still ${{ steps.meta.outputs.version }} (Build ${{ steps.meta.outputs.build }})
           generate_release_notes: true
           files: |
             dist/still-*.apk

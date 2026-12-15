@@ -27,8 +27,14 @@ class AppUpdateInfo {
 }
 
 class AppUpdateService {
-  static const String currentVersion = '0.2.0';
-  static const int currentBuild = 2;
+  static const String currentVersion = String.fromEnvironment(
+    'APP_VERSION',
+    defaultValue: '0.3.0',
+  );
+  static const int currentBuild = int.fromEnvironment(
+    'APP_BUILD',
+    defaultValue: 3,
+  );
   static const String githubRepo = 'notkoushik/still';
   static const String releasesPageUrl =
       'https://github.com/notkoushik/still/releases';

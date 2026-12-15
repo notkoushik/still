@@ -7,5 +7,5 @@ export 'app.dart' show StillApp;
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await CloudSyncService.tryInitCompiled();
-  runApp(const StillApp());
+  runApp(const StillApp(autoCheckUpdates: true));
 }

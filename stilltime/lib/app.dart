@@ -5,6 +5,7 @@ import 'core/models/session.dart';
 import 'core/theme/design.dart';
 import 'features/history/history_view.dart';
 import 'features/history/session_editor.dart';
+import 'features/profile/auth_page.dart';
 import 'features/profile/profile_page.dart';
 import 'features/profile/settings_page.dart';
 import 'features/screentime/screen_time_view.dart';
@@ -14,7 +15,9 @@ import 'features/timer/today_view.dart';
 import 'features/topics/topics_view.dart';
 
 class StillApp extends StatelessWidget {
-  const StillApp({super.key});
+  const StillApp({this.autoCheckUpdates = false, super.key});
+
+  final bool autoCheckUpdates;
 
   @override
   Widget build(BuildContext context) => ProviderScope(
@@ -22,13 +25,15 @@ class StillApp extends StatelessWidget {
       title: 'Still',
       debugShowCheckedModeBanner: false,
       theme: buildStillTheme(),
-      home: const Dashboard(),
+      home: Dashboard(autoCheckUpdates: autoCheckUpdates),
     ),
   );
 }
 
 class Dashboard extends ConsumerStatefulWidget {
-  const Dashboard({super.key});
+  const Dashboard({this.autoCheckUpdates = false, super.key});
+
+  final bool autoCheckUpdates;
 
   @override
   ConsumerState<Dashboard> createState() => _DashboardState();
@@ -36,6 +41,8 @@ class Dashboard extends ConsumerStatefulWidget {
 
 class _DashboardState extends ConsumerState<Dashboard>
     with WidgetsBindingObserver {
+  bool _checkedLaunchServices = false;
+
   @override
   void initState() {
     super.initState();
@@ -217,6 +224,12 @@ class _DashboardState extends ConsumerState<Dashboard>
     );
   }
 
+  void _openAuthPage() {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const AuthPage()));
+  }
+
   void _openProfilePage() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -238,6 +251,17 @@ class _DashboardState extends ConsumerState<Dashboard>
   Widget build(BuildContext context) {
     ref.listen<StillState>(stillControllerProvider, (prev, next) {
       final ctrl = ref.read(stillControllerProvider.notifier);
+      if (next.loaded && !_checkedLaunchServices) {
+        _checkedLaunchServices = true;
+        if (widget.autoCheckUpdates) {
+          Future<void>.microtask(() => ctrl.checkForUpdates(quiet: true));
+          if (next.hasCloudProject && next.cloudUserEmail == null) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) _openAuthPage();
+            });
+          }
+        }
+      }
       if (next.error != null && next.error != prev?.error) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -413,15 +437,33 @@ class _DashboardState extends ConsumerState<Dashboard>
                         onTap: !state.loaded || state.busy
                             ? null
                             : _openBackupSheet,
-                        child: const Glass(
+                        child: Glass(
                           radius: 24,
                           child: SizedBox(
                             width: 42,
                             height: 42,
-                            child: Icon(
-                              Icons.tune_rounded,
-                              size: 20,
-                              color: ink,
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                const Icon(
+                                  Icons.tune_rounded,
+                                  size: 20,
+                                  color: ink,
+                                ),
+                                if (state.updateInfo?.isUpdateAvailable == true)
+                                  Positioned(
+                                    top: 8,
+                                    right: 8,
+                                    child: Container(
+                                      width: 8,
+                                      height: 8,
+                                      decoration: const BoxDecoration(
+                                        color: emerald,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                         ),
@@ -528,13 +570,6 @@ class _DashboardState extends ConsumerState<Dashboard>
                               onStartTopic: (topic) =>
                                   ctrl.startFocus(overrideTopic: topic),
                               onTogglePin: ctrl.togglePinTopic,
-                              onQuickAddStarter: (s) => ctrl.sync('saveTopic', {
-                                'name': s.name,
-                                'kind': s.kind.name,
-                                'color': s.color,
-                                'goalMinutes': s.goalMinutes,
-                                'archived': false,
-                              }),
                             ),
                             _ => HistoryView(
                               sessions: state.sessions,

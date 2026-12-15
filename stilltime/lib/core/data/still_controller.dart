@@ -408,13 +408,16 @@ final stillControllerProvider = NotifierProvider<StillController, StillState>(
 class StillController extends Notifier<StillState> {
   static const channel = MethodChannel('still/log');
   Timer? _tick;
+  StreamSubscription<AuthState>? _authSub;
   bool _refreshPending = false;
   bool _completingCountdown = false;
+  bool _didInitialCloudSync = false;
 
   @override
   StillState build() {
     ref.onDispose(() {
       _tick?.cancel();
+      _authSub?.cancel();
       channel.setMethodCallHandler(null);
     });
     channel.setMethodCallHandler((call) async {
@@ -733,9 +736,23 @@ class StillController extends Notifier<StillState> {
     if (effUrl.isEmpty || effKey.isEmpty) return;
     final ok = await svc.ensureInitialized(effUrl, effKey);
     if (!ok) return;
+    _authSub ??= Supabase.instance.client.auth.onAuthStateChange.listen((data) {
+      final user = data.session?.user;
+      final nextEmail = user?.email;
+      if (nextEmail != state.cloudUserEmail) {
+        state = state.copyWith(cloudUserEmail: nextEmail);
+      }
+      if (data.event == AuthChangeEvent.signedIn && !state.cloudBusy) {
+        syncWithSupabase(quiet: true);
+      }
+    });
     final email = svc.currentUser?.email;
     if (email != state.cloudUserEmail) {
       state = state.copyWith(cloudUserEmail: email);
+    }
+    if (svc.currentUser != null && !_didInitialCloudSync) {
+      _didInitialCloudSync = true;
+      await syncWithSupabase(quiet: true);
     }
   }
 
@@ -1175,7 +1192,7 @@ class StillController extends Notifier<StillState> {
     }
   }
 
-  Future<void> syncWithSupabase() async {
+  Future<void> syncWithSupabase({bool quiet = false}) async {
     if (state.cloudBusy) return;
     state = state.copyWith(cloudBusy: true);
     try {
@@ -1204,18 +1221,28 @@ class StillController extends Notifier<StillState> {
       final imported = res?['importedSessions'] ?? 0;
       state = state.copyWith(
         cloudBusy: false,
-        notice: imported > 0
-            ? 'Synced with Supabase ($imported new sessions pulled).'
-            : 'Synced cleanly with Supabase.',
+        notice: quiet && imported == 0
+            ? state.notice
+            : (imported > 0
+                  ? 'Synced with Supabase ($imported new sessions pulled).'
+                  : 'Synced cleanly with Supabase.'),
       );
     } on PostgrestException catch (e) {
-      state = state.copyWith(cloudBusy: false, error: e.message);
+      state = state.copyWith(
+        cloudBusy: false,
+        error: quiet ? state.error : e.message,
+      );
     } on AuthException catch (e) {
-      state = state.copyWith(cloudBusy: false, error: e.message);
+      state = state.copyWith(
+        cloudBusy: false,
+        error: quiet ? state.error : e.message,
+      );
     } catch (e) {
       state = state.copyWith(
         cloudBusy: false,
-        error: e.toString().replaceFirst('Bad state: ', ''),
+        error: quiet
+            ? state.error
+            : e.toString().replaceFirst('Bad state: ', ''),
       );
     }
   }
@@ -1283,7 +1310,7 @@ class StillController extends Notifier<StillState> {
     } catch (_) {}
   }
 
-  Future<void> checkForUpdates() async {
+  Future<void> checkForUpdates({bool quiet = false}) async {
     if (state.checkingUpdate) return;
     state = state.copyWith(checkingUpdate: true);
     try {
@@ -1291,15 +1318,18 @@ class StillController extends Notifier<StillState> {
       state = state.copyWith(
         checkingUpdate: false,
         updateInfo: info,
-        notice: info.isUpdateAvailable
-            ? 'New CI/CD build v${info.latestVersion} available!'
-            : 'Still v${info.currentVersion} is up to date.',
+        notice: quiet && !info.isUpdateAvailable
+            ? state.notice
+            : (info.isUpdateAvailable
+                  ? 'New CI/CD build v${info.latestVersion} available!'
+                  : 'Still v${info.currentVersion} is up to date.'),
       );
     } catch (e) {
       state = state.copyWith(
         checkingUpdate: false,
-        error:
-            'Could not check GitHub Releases (${e.toString().replaceFirst('Bad state: ', '')}).',
+        error: quiet
+            ? state.error
+            : 'Could not check GitHub Releases (${e.toString().replaceFirst('Bad state: ', '')}).',
       );
     }
   }
