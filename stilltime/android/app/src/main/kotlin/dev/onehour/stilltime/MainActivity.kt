@@ -1424,11 +1424,12 @@ private class Store(ctx: Context) : SQLiteOpenHelper(ctx, "still.db", null, 6) {
                         }
                         if (rowInfo != null) {
                             val sinceMs = rowInfo.first
+                            val pausedAt = rowInfo.second
                             val trimAt = (args["trimAt"] as? Number)?.toLong()
-                            val endMs = if (trimAt != null) {
-                                trimAt.coerceIn(sinceMs, now)
-                            } else {
-                                maxOf(sinceMs, now)
+                            val endMs = when {
+                                trimAt != null -> trimAt.coerceIn(sinceMs, now)
+                                pausedAt != null -> pausedAt.coerceIn(sinceMs, now)
+                                else -> maxOf(sinceMs, now)
                             }
 
                             if (trimAt != null) {
@@ -1474,10 +1475,7 @@ private class Store(ctx: Context) : SQLiteOpenHelper(ctx, "still.db", null, 6) {
                     val start = (args["start"] as Number).toLong()
                     val end = (args["end"] as Number).toLong()
                     require(start < end && end <= now) { "Cannot restore invalid interval." }
-                    val overlap = db.rawQuery(
-                        "SELECT 1 FROM sessions WHERE since < ? AND (until_ms IS NULL OR until_ms > ?) LIMIT 1",
-                        arrayOf(end.toString(), start.toString())
-                    ).use { it.moveToFirst() }
+                    val overlap = hasOverlap(db, -1L, start, end, now)
                     require(!overlap) { "Another session overlaps that interval." }
 
                     val topicId = (args["topicId"] as? Number)?.toLong()?.let { tid ->
@@ -1569,11 +1567,14 @@ private class Store(ctx: Context) : SQLiteOpenHelper(ctx, "still.db", null, 6) {
                     require(start < end && (live || end <= now)) {
                         "Choose a start before the end, both in the past."
                     }
-                    val overlap = db.rawQuery(
-                        """SELECT 1 FROM sessions WHERE id != ?
-                           AND since < ? AND (until_ms IS NULL OR until_ms > ?) LIMIT 1""",
-                        arrayOf(id.toString(), end.toString(), start.toString())
-                    ).use { it.moveToFirst() }
+                    if (live) {
+                        val liveExists = db.rawQuery(
+                            "SELECT 1 FROM sessions WHERE until_ms IS NULL LIMIT 1",
+                            null
+                        ).use { it.moveToFirst() }
+                        require(!liveExists) { "Finish or discard your active session first." }
+                    }
+                    val overlap = hasOverlap(db, id, start, end, now)
                     require(!overlap) { "That time overlaps another session. Check your history." }
 
                     val topicId = (args["topicId"] as? Number)?.toLong()
@@ -1721,6 +1722,44 @@ private class Store(ctx: Context) : SQLiteOpenHelper(ctx, "still.db", null, 6) {
             null
         ).use { if (it.moveToFirst()) it.getLong(0) else null }
     }
+
+    private fun hasOverlap(
+        db: SQLiteDatabase,
+        ignoreSessionId: Long,
+        start: Long,
+        end: Long,
+        now: Long
+    ): Boolean = db.rawQuery(
+        """SELECT 1 FROM sessions s
+           WHERE s.id != ?
+             AND (
+               (EXISTS (SELECT 1 FROM session_segments seg WHERE seg.session_id = s.id)
+                 AND EXISTS (
+                   SELECT 1 FROM session_segments seg
+                   WHERE seg.session_id = s.id
+                     AND seg.since < ?
+                     AND (
+                       (seg.until_ms IS NOT NULL AND seg.until_ms > ?)
+                       OR (seg.until_ms IS NULL AND s.paused_at IS NULL AND ? > ?)
+                     )
+                 ))
+               OR
+               (NOT EXISTS (SELECT 1 FROM session_segments seg WHERE seg.session_id = s.id)
+                 AND s.since < ?
+                 AND COALESCE(s.until_ms, s.paused_at, ?) > ?)
+             )
+           LIMIT 1""",
+        arrayOf(
+            ignoreSessionId.toString(),
+            end.toString(),
+            start.toString(),
+            now.toString(),
+            start.toString(),
+            end.toString(),
+            now.toString(),
+            start.toString()
+        )
+    ).use { it.moveToFirst() }
 
     private fun sumSegmentsMs(db: SQLiteDatabase, sessionId: Long): Long =
         db.rawQuery(

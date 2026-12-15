@@ -59,6 +59,7 @@ class _DashboardState extends ConsumerState<Dashboard>
 
   Future<void> _editSession([Session? session]) async {
     final s = ref.read(stillControllerProvider);
+    final ctrl = ref.read(stillControllerProvider.notifier);
     final data = await showModalBottomSheet<Map<String, dynamic>>(
       context: context,
       isScrollControlled: true,
@@ -70,10 +71,17 @@ class _DashboardState extends ConsumerState<Dashboard>
         topics: s.topics,
         initialTopicId: session == null ? s.selectedTopicId : null,
         studyDayHour: s.studyDayHour,
+        onResolveLive: (live, {required bool discard}) async {
+          if (discard) {
+            await ctrl.discardLiveSession();
+          } else {
+            await ctrl.stopSession();
+          }
+          return ref.read(stillControllerProvider).sessions;
+        },
       ),
     );
     if (!mounted || data == null) return;
-    final ctrl = ref.read(stillControllerProvider.notifier);
     if (data.remove('delete') == true && session != null) {
       await ctrl.deleteSessionWithUndo(session);
     } else {

@@ -12,6 +12,7 @@ class Editor extends StatefulWidget {
     this.topics = const [],
     this.initialTopicId,
     this.studyDayHour = 0,
+    this.onResolveLive,
     super.key,
   });
 
@@ -21,13 +22,18 @@ class Editor extends StatefulWidget {
   final List<Topic> topics;
   final int? initialTopicId;
   final int studyDayHour;
+  final Future<List<Session>?> Function(Session live, {required bool discard})?
+  onResolveLive;
 
   @override
   State<Editor> createState() => _EditorState();
 }
 
 class _EditorState extends State<Editor> {
-  static const double _hourWidth = 54.0;
+  static const double _hourWidth = 64.0;
+  static const Color _cardSurface = Color(0xFFF5F8FD);
+  static const Color _cardBorder = Color(0xFFDCE6F4);
+  static const Color _conflictTint = Color(0xFFE05260);
 
   late Kind kind;
   late DateTime selectedDay;
@@ -38,6 +44,8 @@ class _EditorState extends State<Editor> {
   FocusLevel? focus;
   late int durationMinutes;
   late bool showMoreDetails;
+  late List<Session> _sessions;
+  bool _resolvingLive = false;
 
   final ScrollController _rulerCtrl = ScrollController();
   late final TextEditingController _titleCtrl;
@@ -50,6 +58,7 @@ class _EditorState extends State<Editor> {
   void initState() {
     super.initState();
     final old = widget.session;
+    _sessions = widget.sessions;
     kind = old?.kind ?? widget.initial;
     title = old?.title ?? '';
     nextStep = old?.nextStep ?? '';
@@ -75,7 +84,7 @@ class _EditorState extends State<Editor> {
       final todaySlot = findFreeSlotForDuration(
         studyDay: todayStudy,
         duration: const Duration(minutes: 30),
-        existing: widget.sessions,
+        existing: _sessions,
         now: now,
         boundaryHour: widget.studyDayHour,
       );
@@ -88,7 +97,7 @@ class _EditorState extends State<Editor> {
         final yestSlot = findFreeSlotForDuration(
           studyDay: yesterday,
           duration: const Duration(minutes: 30),
-          existing: widget.sessions,
+          existing: _sessions,
           now: now,
           boundaryHour: widget.studyDayHour,
         );
@@ -158,7 +167,7 @@ class _EditorState extends State<Editor> {
     final slot = findFreeSlotForDuration(
       studyDay: day,
       duration: dur,
-      existing: widget.sessions,
+      existing: _sessions,
       now: now,
       boundaryHour: widget.studyDayHour,
       ignoreSessionId: widget.session?.id,
@@ -199,11 +208,84 @@ class _EditorState extends State<Editor> {
         nextStart = dayStart;
       }
     }
+
+    // If widening duration would collide with a block, auto-snap to nearest open gap.
+    final collides = _sessions.any(
+      (s) =>
+          s.id != widget.session?.id &&
+          s.overlapsInterval(nextStart, nextEnd, now),
+    );
+    if (collides) {
+      final open = findFreeSlotForDuration(
+        studyDay: selectedDay,
+        duration: dur,
+        existing: _sessions,
+        now: now,
+        boundaryHour: widget.studyDayHour,
+        ignoreSessionId: widget.session?.id,
+      );
+      if (open != null) {
+        nextStart = open.$1;
+        nextEnd = open.$2;
+      }
+    }
+
     setState(() {
       durationMinutes = clamped;
       start = nextStart;
       end = nextEnd;
     });
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _scrollRulerToSelection(),
+    );
+  }
+
+  void _scrubStartMinutes(int offsetMinutes) {
+    final now = DateTime.now();
+    final (dayStart, dayEnd) = studyDayWindow(selectedDay, widget.studyDayHour);
+    final latestEnd = dayEnd.isBefore(now) ? dayEnd : now;
+    final maxStartMin = math.max(
+      0,
+      latestEnd.difference(dayStart).inMinutes - durationMinutes,
+    );
+    final clamped = ((offsetMinutes / 5).round() * 5).clamp(0, maxStartMin);
+    final candidateStart = dayStart.add(Duration(minutes: clamped));
+    final candidateEnd = candidateStart.add(Duration(minutes: durationMinutes));
+    setState(() {
+      start = candidateStart;
+      end = candidateEnd.isAfter(latestEnd) ? latestEnd : candidateEnd;
+    });
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _scrollRulerToSelection(),
+    );
+  }
+
+  Future<void> _handleResolveLive(Session live, {required bool discard}) async {
+    if (widget.onResolveLive == null || _resolvingLive) return;
+    setState(() => _resolvingLive = true);
+    try {
+      final updated = await widget.onResolveLive!(live, discard: discard);
+      if (!mounted) return;
+      final now = DateTime.now();
+      final nextList = updated ?? _sessions;
+      final refit = findFreeSlotForDuration(
+        studyDay: selectedDay,
+        duration: Duration(minutes: durationMinutes),
+        existing: nextList,
+        now: now,
+        boundaryHour: widget.studyDayHour,
+        ignoreSessionId: widget.session?.id,
+      );
+      setState(() {
+        _sessions = nextList;
+        if (refit != null) {
+          start = refit.$1;
+          end = refit.$2;
+        }
+      });
+    } finally {
+      if (mounted) setState(() => _resolvingLive = false);
+    }
   }
 
   Future<void> _pickClockTime(bool isStart) async {
@@ -303,28 +385,26 @@ class _EditorState extends State<Editor> {
     ).reversed.toList();
 
     final daySessions =
-        widget.sessions
+        _sessions
             .where(
               (s) =>
                   s.id != widget.session?.id &&
-                  s.start.isBefore(dayEnd) &&
-                  (s.end == null || s.end!.isAfter(dayStart)),
+                  s.overlapsInterval(dayStart, dayEnd, now),
             )
             .toList()
           ..sort((a, b) => a.start.compareTo(b.start));
 
     final conflict = daySessions
-        .where(
-          (s) =>
-              s.start.isBefore(end) && (s.end == null || s.end!.isAfter(start)),
-        )
+        .where((s) => s.overlapsInterval(start, end, now))
         .firstOrNull;
+
+    final liveOnSelectedDay = daySessions.where((s) => s.isLive).firstOrNull;
 
     final dur = Duration(minutes: durationMinutes);
     final freeGaps = findFreeGapsOnDay(
       studyDay: selectedDay,
       minDuration: dur,
-      existing: widget.sessions,
+      existing: _sessions,
       now: now,
       boundaryHour: widget.studyDayHour,
       ignoreSessionId: widget.session?.id,
@@ -340,6 +420,15 @@ class _EditorState extends State<Editor> {
     final valid = conflict == null && start.isBefore(end) && !end.isAfter(now);
     const quickDurations = [15, 30, 45, 60, 90, 120];
     final topicById = {for (final t in widget.topics) t.id: t};
+    final accent = kind == Kind.study ? blue : coral;
+    final maxStartMin = math.max(
+      0,
+      latestEnd.difference(dayStart).inMinutes - durationMinutes,
+    );
+    final currentStartMin = start
+        .difference(dayStart)
+        .inMinutes
+        .clamp(0, maxStartMin);
 
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
@@ -423,12 +512,13 @@ class _EditorState extends State<Editor> {
               ),
             ],
             const SizedBox(height: 14),
-            // Playo-style horizontal date strip with rotated month pill
+            // Liquid Glass Day Picker Strip
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
               decoration: BoxDecoration(
-                color: paper,
+                color: _cardSurface,
                 borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: _cardBorder),
               ),
               child: Row(
                 children: [
@@ -436,7 +526,7 @@ class _EditorState extends State<Editor> {
                     width: 30,
                     height: 62,
                     decoration: BoxDecoration(
-                      color: emerald.withValues(alpha: .16),
+                      color: accent.withValues(alpha: .12),
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Center(
@@ -444,11 +534,11 @@ class _EditorState extends State<Editor> {
                         quarterTurns: 3,
                         child: Text(
                           months[selectedDay.month - 1].toUpperCase(),
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 1.0,
-                            color: emerald,
+                            color: accent,
                           ),
                         ),
                       ),
@@ -483,7 +573,7 @@ class _EditorState extends State<Editor> {
                               height: 36,
                               decoration: BoxDecoration(
                                 color: day == selectedDay
-                                    ? emerald
+                                    ? accent
                                     : Colors.transparent,
                                 shape: BoxShape.circle,
                               ),
@@ -518,12 +608,95 @@ class _EditorState extends State<Editor> {
                 ],
               ),
             ),
+            if (liveOnSelectedDay != null) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: .08),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: accent.withValues(alpha: .22)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      liveOnSelectedDay.isPaused
+                          ? Icons.pause_circle_outline_rounded
+                          : Icons.play_circle_outline_rounded,
+                      color: accent,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            liveOnSelectedDay.isPaused
+                                ? 'Paused ${liveOnSelectedDay.kind.label.toLowerCase()} timer · ${brief(liveOnSelectedDay.elapsed(now))} active'
+                                : 'Live ${liveOnSelectedDay.kind.label.toLowerCase()} timer running · ${brief(liveOnSelectedDay.elapsed(now))}',
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              color: ink,
+                            ),
+                          ),
+                          Text(
+                            liveOnSelectedDay.isPaused
+                                ? 'Paused at ${clock12Label(liveOnSelectedDay.pausedAt!)} — free gaps are open.'
+                                : 'Currently active since ${clock12Label(liveOnSelectedDay.activeStart ?? liveOnSelectedDay.start)}.',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (widget.onResolveLive != null) ...[
+                      const SizedBox(width: 6),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: _resolvingLive
+                            ? null
+                            : () => _handleResolveLive(
+                                liveOnSelectedDay,
+                                discard: false,
+                              ),
+                        child: const Text('Finish'),
+                      ),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          foregroundColor: _conflictTint,
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: _resolvingLive
+                            ? null
+                            : () => _handleResolveLive(
+                                liveOnSelectedDay,
+                                discard: true,
+                              ),
+                        child: const Text('Discard'),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
-            // Playo-style Time + Duration Stepper + Interactive Day Slot Ruler
+            // Liquid Glass Time Picker + Dynamic Scrubber + 24h Day Slot Strip
             Container(
               decoration: BoxDecoration(
-                color: paper,
+                color: _cardSurface,
                 borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: _cardBorder),
               ),
               padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
               child: Column(
@@ -543,14 +716,32 @@ class _EditorState extends State<Editor> {
                                 fontWeight: FontWeight.w700,
                               ),
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              '${clock12Label(start)} – ${clock12Label(end)}',
-                              style: TextStyle(
-                                color: conflict == null ? emerald : coral,
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                              ),
+                            const SizedBox(height: 3),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 7,
+                                  height: 7,
+                                  decoration: BoxDecoration(
+                                    color: conflict == null
+                                        ? emerald
+                                        : _conflictTint,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  '${clock12Label(start)} – ${clock12Label(end)}',
+                                  style: TextStyle(
+                                    color: conflict == null
+                                        ? ink
+                                        : _conflictTint,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
@@ -603,9 +794,9 @@ class _EditorState extends State<Editor> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  // Interactive horizontal 24h ruler showing Study/Work blocks + open slots
+                  // Clean 24h Day Slot Strip (tappable + synchronized with slider)
                   SizedBox(
-                    height: 78,
+                    height: 60,
                     child: SingleChildScrollView(
                       controller: _rulerCtrl,
                       scrollDirection: Axis.horizontal,
@@ -615,33 +806,16 @@ class _EditorState extends State<Editor> {
                           final rawMinutes =
                               (details.localPosition.dx / _hourWidth * 60)
                                   .round();
-                          final snapped = ((rawMinutes / 5).round() * 5).clamp(
-                            0,
-                            1440,
-                          );
-                          var candidateStart = dayStart.add(
-                            Duration(minutes: snapped),
-                          );
-                          var candidateEnd = candidateStart.add(dur);
-                          if (candidateEnd.isAfter(latestEnd)) {
-                            candidateEnd = latestEnd;
-                            candidateStart = candidateEnd.subtract(dur);
-                            if (candidateStart.isBefore(dayStart)) {
-                              candidateStart = dayStart;
-                            }
-                          }
-                          setState(() {
-                            start = candidateStart;
-                            end = candidateEnd;
-                          });
+                          _scrubStartMinutes(rawMinutes);
                         },
                         child: SizedBox(
                           width: 24 * _hourWidth,
-                          height: 78,
+                          height: 60,
                           child: CustomPaint(
                             painter: _DayRulerPainter(
                               dayStart: dayStart,
                               latestEnd: latestEnd,
+                              now: now,
                               sessions: daySessions,
                               selectedStart: start,
                               selectedEnd: end,
@@ -653,7 +827,56 @@ class _EditorState extends State<Editor> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 4),
+                  // Smooth tactile scrubber so users can glide across the day without arrows
+                  Row(
+                    children: [
+                      Text(
+                        clock12Label(dayStart),
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: muted,
+                        ),
+                      ),
+                      Expanded(
+                        child: SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            trackHeight: 5,
+                            activeTrackColor: conflict == null
+                                ? emerald
+                                : _conflictTint,
+                            inactiveTrackColor: _cardBorder,
+                            thumbColor: Colors.white,
+                            overlayColor:
+                                (conflict == null ? emerald : _conflictTint)
+                                    .withValues(alpha: .16),
+                            thumbShape: const RoundSliderThumbShape(
+                              enabledThumbRadius: 9,
+                              elevation: 2,
+                            ),
+                          ),
+                          child: Slider(
+                            value: currentStartMin.toDouble(),
+                            min: 0,
+                            max: math.max(5.0, maxStartMin.toDouble()),
+                            onChanged: maxStartMin <= 0
+                                ? null
+                                : (v) => _scrubStartMinutes(v.round()),
+                          ),
+                        ),
+                      ),
+                      Text(
+                        clock12Label(latestEnd),
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
                   Row(
                     children: [
                       Expanded(
@@ -699,7 +922,7 @@ class _EditorState extends State<Editor> {
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(
                                 color: (s.kind == Kind.study ? blue : coral)
-                                    .withValues(alpha: .35),
+                                    .withValues(alpha: .28),
                               ),
                             ),
                             child: Row(
@@ -713,7 +936,9 @@ class _EditorState extends State<Editor> {
                                 ),
                                 const SizedBox(width: 6),
                                 Text(
-                                  '${clock12Label(s.start)}–${s.end == null ? 'now' : clock12Label(s.end!)} · ${s.resolvedTopicName(topicById) ?? s.name}',
+                                  s.isPaused
+                                      ? 'Paused (${brief(s.elapsed(now))}) · ${s.resolvedTopicName(topicById) ?? s.name}'
+                                      : '${clock12Label(s.start)}–${s.end == null ? 'now' : clock12Label(s.end!)} · ${s.resolvedTopicName(topicById) ?? s.name}',
                                   style: const TextStyle(
                                     fontSize: 11.5,
                                     fontWeight: FontWeight.w600,
@@ -743,6 +968,10 @@ class _EditorState extends State<Editor> {
                       children: [
                         for (final slot in suggestedSlots)
                           ActionChip(
+                            backgroundColor: Colors.white,
+                            side: BorderSide(
+                              color: emerald.withValues(alpha: .35),
+                            ),
                             avatar: const Icon(
                               Icons.check_circle_outline_rounded,
                               size: 15,
@@ -769,28 +998,35 @@ class _EditorState extends State<Editor> {
                     Container(
                       padding: const EdgeInsets.all(10),
                       decoration: BoxDecoration(
-                        color: coral.withValues(alpha: .12),
+                        color: _conflictTint.withValues(alpha: .10),
                         borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: _conflictTint.withValues(alpha: .28),
+                        ),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Overlaps "${conflict.name}" (${clock12Label(conflict.start)} – ${conflict.end == null ? 'now' : clock12Label(conflict.end!)})',
+                            conflict.isPaused
+                                ? 'Overlaps an active block in "${conflict.name}"'
+                                : 'Overlaps "${conflict.name}" (${clock12Label(conflict.start)} – ${conflict.end == null ? 'now' : clock12Label(conflict.end!)})',
                             style: const TextStyle(
                               color: ink,
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          if (suggestedSlots.isEmpty)
-                            Text(
-                              'Reduce duration with (−) or pick another day above.',
-                              style: const TextStyle(
-                                color: muted,
-                                fontSize: 11.5,
-                              ),
+                          const SizedBox(height: 2),
+                          Text(
+                            suggestedSlots.isNotEmpty
+                                ? 'Drag the slider above or tap an open slot pill.'
+                                : 'Reduce duration with (−) or pick another day above.',
+                            style: const TextStyle(
+                              color: muted,
+                              fontSize: 11.5,
                             ),
+                          ),
                         ],
                       ),
                     ),
@@ -798,7 +1034,7 @@ class _EditorState extends State<Editor> {
                     const SizedBox(height: 8),
                     const Text(
                       'Pick a start time earlier than the end time, both in the past.',
-                      style: TextStyle(color: coral, fontSize: 12.5),
+                      style: TextStyle(color: _conflictTint, fontSize: 12.5),
                     ),
                   ],
                 ],
@@ -996,6 +1232,7 @@ class _DayRulerPainter extends CustomPainter {
   const _DayRulerPainter({
     required this.dayStart,
     required this.latestEnd,
+    required this.now,
     required this.sessions,
     required this.selectedStart,
     required this.selectedEnd,
@@ -1005,6 +1242,7 @@ class _DayRulerPainter extends CustomPainter {
 
   final DateTime dayStart;
   final DateTime latestEnd;
+  final DateTime now;
   final List<Session> sessions;
   final DateTime selectedStart;
   final DateTime selectedEnd;
@@ -1014,73 +1252,107 @@ class _DayRulerPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final totalW = 24 * hourWidth;
-    const trackTop = 26.0;
-    const trackH = 26.0;
+    const trackTop = 22.0;
+    const trackH = 34.0;
+    const conflictRose = Color(0xFFE05260);
 
-    // Base open track
+    // Base open frosted track
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromLTWH(0, trackTop, totalW, trackH),
-        const Radius.circular(8),
+        const Radius.circular(11),
       ),
       Paint()..color = Colors.white,
     );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(0, trackTop, totalW, trackH),
+        const Radius.circular(11),
+      ),
+      Paint()
+        ..color = const Color(0xFFDCE6F4)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1,
+    );
 
-    // Future portion greyed out cleanly
+    // Faint vertical hour dividers inside track
+    final dividerPaint = Paint()
+      ..color = const Color(0xFFE9EFF8)
+      ..strokeWidth = 1;
+    for (var h = 1; h < 24; h++) {
+      final x = h * hourWidth;
+      canvas.drawLine(
+        Offset(x, trackTop + 4),
+        Offset(x, trackTop + trackH - 4),
+        dividerPaint,
+      );
+    }
+
+    // Future portion greyed out cleanly + "Now" marker
     final elapsedMins = latestEnd.difference(dayStart).inMinutes.clamp(0, 1440);
     final nowX = elapsedMins / 60.0 * hourWidth;
     if (nowX < totalW) {
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromLTWH(nowX, trackTop, totalW - nowX, trackH),
-          const Radius.circular(8),
+          Rect.fromLTWH(nowX, trackTop + 1, totalW - nowX, trackH - 2),
+          const Radius.circular(10),
         ),
-        Paint()..color = const Color(0xFFE6ECF4),
+        Paint()..color = const Color(0xFFEAF0F8),
       );
+      canvas.drawLine(
+        Offset(nowX, trackTop - 2),
+        Offset(nowX, trackTop + trackH + 2),
+        Paint()
+          ..color = blue.withValues(alpha: .45)
+          ..strokeWidth = 1.5,
+      );
+      canvas.drawCircle(Offset(nowX, trackTop - 2), 3, Paint()..color = blue);
     }
 
-    // Existing booked Study (blue) and Work (coral) blocks
+    // Existing active spans only (paused gaps remain clean open slots)
     for (final s in sessions) {
-      final sEnd = s.end ?? latestEnd;
-      final fromMin = s.start.difference(dayStart).inMinutes.clamp(0, 1440);
-      final toMin = sEnd.difference(dayStart).inMinutes.clamp(0, 1440);
-      if (toMin <= fromMin) continue;
-      final left = fromMin / 60.0 * hourWidth;
-      final right = toMin / 60.0 * hourWidth;
       final color = s.isBreak ? muted : (s.kind == Kind.study ? blue : coral);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(
-            left,
-            trackTop + 3,
-            math.max(4.0, right - left),
-            trackH - 6,
+      for (final (spanStart, spanEnd) in s.activeSpans(now)) {
+        final fromMin = spanStart.difference(dayStart).inMinutes.clamp(0, 1440);
+        final toMin = spanEnd.difference(dayStart).inMinutes.clamp(0, 1440);
+        if (toMin <= fromMin) continue;
+        final left = fromMin / 60.0 * hourWidth;
+        final right = toMin / 60.0 * hourWidth;
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Rect.fromLTWH(
+              left + 1,
+              trackTop + 5,
+              math.max(4.0, right - left - 2),
+              trackH - 10,
+            ),
+            const Radius.circular(6),
           ),
-          const Radius.circular(5),
-        ),
-        Paint()..color = color.withValues(alpha: .78),
-      );
+          Paint()..color = color.withValues(alpha: .72),
+        );
+      }
     }
 
-    // Selected slot highlight + Playo-style bracket line underneath
+    // Sleek elevated glass capsule for the selected slot (zero external arrows)
     final selFrom = selectedStart.difference(dayStart).inMinutes.clamp(0, 1440);
     final selTo = selectedEnd.difference(dayStart).inMinutes.clamp(0, 1440);
     if (selTo > selFrom) {
       final selLeft = selFrom / 60.0 * hourWidth;
-      final selRight = math.max(selLeft + 6.0, selTo / 60.0 * hourWidth);
-      final selColor = hasConflict ? coral : emerald;
+      final selRight = math.max(selLeft + 14.0, selTo / 60.0 * hourWidth);
+      final selWidth = selRight - selLeft;
+      final selColor = hasConflict ? conflictRose : emerald;
 
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromLTWH(selLeft, trackTop, selRight - selLeft, trackH),
-          const Radius.circular(7),
+          Rect.fromLTWH(selLeft, trackTop + 1, selWidth, trackH - 2),
+          const Radius.circular(10),
         ),
-        Paint()..color = selColor.withValues(alpha: .24),
+        Paint()..color = selColor.withValues(alpha: .22),
       );
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-          Rect.fromLTWH(selLeft, trackTop, selRight - selLeft, trackH),
-          const Radius.circular(7),
+          Rect.fromLTWH(selLeft, trackTop + 1, selWidth, trackH - 2),
+          const Radius.circular(10),
         ),
         Paint()
           ..color = selColor
@@ -1088,39 +1360,39 @@ class _DayRulerPainter extends CustomPainter {
           ..strokeWidth = 2,
       );
 
-      // Bracket line with start & end triangles underneath
-      const y = trackTop + trackH + 11;
-      canvas.drawLine(
-        Offset(selLeft, y),
-        Offset(selRight, y),
-        Paint()
+      // Subtle internal grip handles near left & right borders
+      if (selWidth >= 16) {
+        final gripPaint = Paint()
           ..color = selColor
-          ..strokeWidth = 2,
-      );
-      for (final x in [selLeft, selRight]) {
-        final tri = Path()
-          ..moveTo(x, trackTop + trackH + 3)
-          ..lineTo(x - 4, trackTop + trackH + 10)
-          ..lineTo(x + 4, trackTop + trackH + 10)
-          ..close();
-        canvas.drawPath(tri, Paint()..color = selColor);
+          ..strokeCap = StrokeCap.round
+          ..strokeWidth = 2.2;
+        canvas.drawLine(
+          Offset(selLeft + 5, trackTop + 10),
+          Offset(selLeft + 5, trackTop + trackH - 10),
+          gripPaint,
+        );
+        canvas.drawLine(
+          Offset(selRight - 5, trackTop + 10),
+          Offset(selRight - 5, trackTop + trackH - 10),
+          gripPaint,
+        );
       }
     }
 
-    // Hourly tick marks and clock labels
+    // Crisp hour labels & tick marks above the track
     final tickPaint = Paint()
-      ..color = muted.withValues(alpha: .45)
+      ..color = muted.withValues(alpha: .42)
       ..strokeWidth = 1;
     final subTickPaint = Paint()
-      ..color = muted.withValues(alpha: .22)
+      ..color = muted.withValues(alpha: .20)
       ..strokeWidth = 1;
 
     for (var h = 0; h < 24; h++) {
       final x = h * hourWidth;
-      canvas.drawLine(Offset(x, 18), Offset(x, 24), tickPaint);
+      canvas.drawLine(Offset(x, 15), Offset(x, 20), tickPaint);
       canvas.drawLine(
+        Offset(x + hourWidth / 2, 17),
         Offset(x + hourWidth / 2, 20),
-        Offset(x + hourWidth / 2, 24),
         subTickPaint,
       );
       final label = shortHourLabel(dayStart.add(Duration(hours: h)).hour);
@@ -1128,20 +1400,21 @@ class _DayRulerPainter extends CustomPainter {
         text: TextSpan(
           text: label,
           style: const TextStyle(
-            fontSize: 10,
+            fontSize: 10.5,
             fontWeight: FontWeight.w600,
             color: muted,
           ),
         ),
         textDirection: TextDirection.ltr,
       )..layout();
-      tp.paint(canvas, Offset(x + 2, 2));
+      tp.paint(canvas, Offset(x + 3, 1));
     }
   }
 
   @override
   bool shouldRepaint(_DayRulerPainter old) =>
       old.dayStart != dayStart ||
+      old.now != now ||
       old.selectedStart != selectedStart ||
       old.selectedEnd != selectedEnd ||
       old.hasConflict != hasConflict ||

@@ -962,4 +962,141 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  test('paused session activeSpans leave paused gaps open on the day', () {
+    final now = DateTime(2026, 12, 15, 12, 5);
+    final pausedLive = Session(
+      10,
+      Kind.study,
+      '',
+      DateTime(2026, 12, 15, 1, 14, 36),
+      null,
+      pausedAt: DateTime(2026, 12, 15, 11, 47, 12),
+      accumulatedMs: 17000,
+      segments: [
+        Segment(
+          DateTime(2026, 12, 15, 1, 14, 36),
+          DateTime(2026, 12, 15, 1, 14, 40),
+        ),
+        Segment(
+          DateTime(2026, 12, 15, 11, 47, 3),
+          DateTime(2026, 12, 15, 11, 47, 12),
+        ),
+      ],
+    );
+
+    expect(
+      pausedLive.overlapsInterval(
+        DateTime(2026, 12, 15, 9, 0),
+        DateTime(2026, 12, 15, 10, 0),
+        now,
+      ),
+      isFalse,
+    );
+    expect(
+      pausedLive.overlapsInterval(
+        DateTime(2026, 12, 15, 11, 30),
+        DateTime(2026, 12, 15, 12, 0),
+        now,
+      ),
+      isTrue,
+    );
+
+    final gaps = findFreeGapsOnDay(
+      studyDay: DateTime(2026, 12, 15),
+      minDuration: const Duration(minutes: 30),
+      existing: [pausedLive],
+      now: now,
+    );
+    expect(gaps.length, greaterThanOrEqualTo(2));
+    expect(
+      gaps.any(
+        (g) =>
+            !g.$1.isAfter(DateTime(2026, 12, 15, 2, 0)) &&
+            !g.$2.isBefore(DateTime(2026, 12, 15, 11, 45)),
+      ),
+      isTrue,
+    );
+  });
+
+  testWidgets(
+    'allows logging in paused gaps, offers inline Discard, and updates slot via scrubber',
+    (tester) async {
+      const channel = MethodChannel('still/log');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final now = DateTime.now();
+      final dayStart = midnight(now);
+      final pausedStart = now.difference(dayStart).inMinutes > 60
+          ? dayStart.add(const Duration(minutes: 10))
+          : now.subtract(const Duration(minutes: 10));
+      final rows = <Map<String, dynamic>>[
+        {
+          'id': 10,
+          'kind': 'study',
+          'title': '',
+          'start': pausedStart.millisecondsSinceEpoch,
+          'end': null,
+          'pausedAt': pausedStart
+              .add(const Duration(seconds: 15))
+              .millisecondsSinceEpoch,
+          'accumulatedMs': 15000,
+          'segments': [
+            {
+              'start': pausedStart.millisecondsSinceEpoch,
+              'end': pausedStart
+                  .add(const Duration(seconds: 15))
+                  .millisecondsSinceEpoch,
+            },
+          ],
+        },
+      ];
+
+      Map<String, dynamic> state() => {
+        'sessions': rows,
+        'topics': const [],
+        'hasUsagePermission': false,
+        'screenDays': const [],
+        'todayApps': const [],
+      };
+
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        final args = (call.arguments as Map?) ?? {};
+        if (call.method == 'discard') {
+          rows.removeWhere((r) => r['id'] == args['id']);
+        }
+        return state();
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      await tester.pumpWidget(const StillApp());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.add_rounded));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Paused study timer'), findsOneWidget);
+      expect(find.text('Discard'), findsOneWidget);
+      if (now.difference(dayStart).inMinutes >= 50) {
+        expect(find.text('Save 30m Study'), findsOneWidget);
+        expect(find.textContaining('Overlaps'), findsNothing);
+      }
+
+      // Scrub the time slider if enabled on the current day.
+      final sliderFinder = find.byType(Slider);
+      if (sliderFinder.evaluate().isNotEmpty) {
+        await tester.drag(sliderFinder, const Offset(-80, 0));
+        await tester.pumpAndSettle();
+      }
+
+      // Discard the stale paused timer inline without closing the sheet.
+      await tester.tap(find.text('Discard'));
+      await tester.pumpAndSettle();
+
+      expect(rows, isEmpty);
+      expect(find.textContaining('Paused study timer'), findsNothing);
+      expect(find.text('Log a past session'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

@@ -284,6 +284,31 @@ class Session {
     );
   }
 
+  List<(DateTime, DateTime)> activeSpans(DateTime now) {
+    if (segments.isNotEmpty) {
+      final spans = <(DateTime, DateTime)>[];
+      for (final seg in segments) {
+        if (seg.end == null && isPaused) continue;
+        final sEnd = seg.end ?? now;
+        if (sEnd.isAfter(seg.start)) {
+          spans.add((seg.start, sEnd));
+        }
+      }
+      return spans;
+    }
+    final activeEnd = end ?? pausedAt ?? now;
+    return activeEnd.isAfter(start) ? [(start, activeEnd)] : const [];
+  }
+
+  bool overlapsInterval(DateTime rangeStart, DateTime rangeEnd, DateTime now) {
+    for (final (sStart, sEnd) in activeSpans(now)) {
+      if (sStart.isBefore(rangeEnd) && sEnd.isAfter(rangeStart)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   Duration inRange(DateTime rangeStart, DateTime rangeEnd, DateTime now) {
     if (segments.isNotEmpty) {
       var total = Duration.zero;
@@ -472,12 +497,13 @@ List<(DateTime, DateTime)> findFreeGapsOnDay({
   final blockers = <(DateTime, DateTime)>[];
   for (final s in existing) {
     if (s.id == ignoreSessionId) continue;
-    final sEnd = s.end ?? now;
-    if (s.start.isBefore(latestEnd) && sEnd.isAfter(dayStart)) {
-      blockers.add((
-        s.start.isBefore(dayStart) ? dayStart : s.start,
-        sEnd.isAfter(latestEnd) ? latestEnd : sEnd,
-      ));
+    for (final (sStart, sEnd) in s.activeSpans(now)) {
+      if (sStart.isBefore(latestEnd) && sEnd.isAfter(dayStart)) {
+        blockers.add((
+          sStart.isBefore(dayStart) ? dayStart : sStart,
+          sEnd.isAfter(latestEnd) ? latestEnd : sEnd,
+        ));
+      }
     }
   }
   blockers.sort((a, b) => a.$1.compareTo(b.$1));
