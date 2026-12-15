@@ -545,6 +545,8 @@ class _DashboardState extends ConsumerState<Dashboard>
                               onTapSession: _editSession,
                               onQuickSelectTopic: (t) =>
                                   ctrl.selectTopic(t.id, kind: t.kind),
+                              onInstallUpdate: ctrl.downloadAndInstallUpdate,
+                              onDismissUpdateBanner: ctrl.dismissUpdateBanner,
                             ),
                             1 => ScreenTimeView(
                               hasPermission: state.hasUsagePermission,

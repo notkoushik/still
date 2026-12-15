@@ -171,6 +171,30 @@ class CloudSyncService {
     }, onConflict: 'user_id');
   }
 
+  Future<void> deleteRemoteSession(Session session) async {
+    if (!_initialized || session.end == null) return;
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null) return;
+    await client
+        .from('still_sessions')
+        .delete()
+        .eq('user_id', user.id)
+        .eq('client_key', sessionClientKey(session));
+  }
+
+  Future<void> deleteRemoteTopic(Topic topic) async {
+    if (!_initialized) return;
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null) return;
+    await client
+        .from('still_topics')
+        .delete()
+        .eq('user_id', user.id)
+        .eq('client_key', topicClientKey(topic));
+  }
+
   Future<CloudSyncResult> pushAndFetchMergeJson({
     required List<Topic> topics,
     required List<Session> sessions,

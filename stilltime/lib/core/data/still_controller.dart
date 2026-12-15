@@ -186,6 +186,7 @@ class StillState {
     this.checkingUpdate = false,
     this.updateInfo,
     this.updateDownloadProgress,
+    this.dismissedUpdateTag,
     this.appVersion = AppUpdateService.currentVersion,
     this.appBuild = AppUpdateService.currentBuild,
     this.notice,
@@ -235,6 +236,7 @@ class StillState {
   final bool checkingUpdate;
   final AppUpdateInfo? updateInfo;
   final double? updateDownloadProgress;
+  final String? dismissedUpdateTag;
   final String appVersion;
   final int appBuild;
   final String? notice;
@@ -246,6 +248,9 @@ class StillState {
       CloudSyncService.instance.resolveKey(cloudKey);
   bool get hasCloudProject =>
       effectiveCloudUrl.isNotEmpty && effectiveCloudKey.isNotEmpty;
+  bool get showUpdateBanner =>
+      updateInfo?.isUpdateAvailable == true &&
+      dismissedUpdateTag != updateInfo?.tagName;
 
   Map<int, Topic> get topicById => {for (final t in topics) t.id: t};
 
@@ -336,6 +341,7 @@ class StillState {
     bool? checkingUpdate,
     Object? updateInfo = _sentinel,
     Object? updateDownloadProgress = _sentinel,
+    Object? dismissedUpdateTag = _sentinel,
     String? appVersion,
     int? appBuild,
     Object? notice = _sentinel,
@@ -406,6 +412,9 @@ class StillState {
     updateDownloadProgress: identical(updateDownloadProgress, _sentinel)
         ? this.updateDownloadProgress
         : updateDownloadProgress as double?,
+    dismissedUpdateTag: identical(dismissedUpdateTag, _sentinel)
+        ? this.dismissedUpdateTag
+        : dismissedUpdateTag as String?,
     appVersion: appVersion ?? this.appVersion,
     appBuild: appBuild ?? this.appBuild,
     notice: identical(notice, _sentinel) ? this.notice : notice as String?,
@@ -422,6 +431,7 @@ final stillControllerProvider = NotifierProvider<StillController, StillState>(
 class StillController extends Notifier<StillState> {
   static const channel = MethodChannel('still/log');
   Timer? _tick;
+  Timer? _cloudSyncDebounce;
   StreamSubscription<AuthState>? _authSub;
   bool _refreshPending = false;
   bool _completingCountdown = false;
@@ -431,6 +441,7 @@ class StillController extends Notifier<StillState> {
   StillState build() {
     ref.onDispose(() {
       _tick?.cancel();
+      _cloudSyncDebounce?.cancel();
       _authSub?.cancel();
       channel.setMethodCallHandler(null);
     });
@@ -536,6 +547,13 @@ class StillController extends Notifier<StillState> {
     final active = state.live;
     if (active != null) {
       state = state.copyWith(dismissedForgottenId: active.id);
+    }
+  }
+
+  void dismissUpdateBanner() {
+    final tag = state.updateInfo?.tagName;
+    if (tag != null) {
+      state = state.copyWith(dismissedUpdateTag: tag);
     }
   }
 
@@ -792,6 +810,27 @@ class StillController extends Notifier<StillState> {
     }
   }
 
+  static const _syncMutations = {
+    'stop',
+    'save',
+    'restoreSession',
+    'updateMeta',
+    'saveTopic',
+    'togglePinTopic',
+    'delete',
+    'deleteTopic',
+  };
+
+  void _scheduleCloudSync({Duration delay = const Duration(seconds: 2)}) {
+    if (state.cloudUserEmail == null || !state.hasCloudProject) return;
+    _cloudSyncDebounce?.cancel();
+    _cloudSyncDebounce = Timer(delay, () {
+      if (state.cloudUserEmail != null && !state.cloudBusy) {
+        syncWithSupabase(quiet: true);
+      }
+    });
+  }
+
   Future<void> sync([
     String action = 'read',
     Map<String, dynamic>? data,
@@ -802,6 +841,17 @@ class StillController extends Notifier<StillState> {
       }
       return;
     }
+    Session? deletedSession;
+    Topic? deletedTopic;
+    final targetId = (data?['id'] as num?)?.toInt();
+    if (targetId != null && action == 'delete') {
+      deletedSession = state.sessions
+          .where((s) => s.id == targetId)
+          .firstOrNull;
+    } else if (targetId != null && action == 'deleteTopic') {
+      deletedTopic = state.topics.where((t) => t.id == targetId).firstOrNull;
+    }
+
     state = state.copyWith(busy: true);
     try {
       final raw = await channel.invokeMethod<dynamic>(action, data);
@@ -811,6 +861,24 @@ class StillController extends Notifier<StillState> {
           action != 'syncScreenTime' &&
           action != 'setSetting') {
         HapticFeedback.selectionClick();
+      }
+      if (deletedSession != null) {
+        unawaited(
+          CloudSyncService.instance
+              .deleteRemoteSession(deletedSession)
+              .catchError((_) {}),
+        );
+      } else if (deletedTopic != null) {
+        unawaited(
+          CloudSyncService.instance
+              .deleteRemoteTopic(deletedTopic)
+              .catchError((_) {}),
+        );
+      }
+      if (_syncMutations.contains(action)) {
+        _scheduleCloudSync();
+      } else if (action == 'syncScreenTime' && state.cloudSyncScreen) {
+        _scheduleCloudSync(delay: const Duration(seconds: 20));
       }
     } catch (e) {
       final message = e is PlatformException ? e.message : null;

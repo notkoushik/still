@@ -32,6 +32,8 @@ class TodayView extends StatelessWidget {
     required this.onOpenHistoryForKind,
     required this.onTapSession,
     required this.onQuickSelectTopic,
+    this.onInstallUpdate,
+    this.onDismissUpdateBanner,
   });
 
   final StillState state;
@@ -59,6 +61,8 @@ class TodayView extends StatelessWidget {
   final ValueChanged<Kind> onOpenHistoryForKind;
   final ValueChanged<Session> onTapSession;
   final ValueChanged<Topic> onQuickSelectTopic;
+  final VoidCallback? onInstallUpdate;
+  final VoidCallback? onDismissUpdateBanner;
 
   @override
   Widget build(BuildContext context) {
@@ -96,6 +100,7 @@ class TodayView extends StatelessWidget {
         parent: AlwaysScrollableScrollPhysics(),
       ),
       children: [
+        _updateAvailableBanner(),
         _hero(context),
         _forgottenBanner(),
         _breakOfferBanner(),
@@ -133,6 +138,98 @@ class TodayView extends StatelessWidget {
             ),
           ),
       ],
+    );
+  }
+
+  Widget _updateAvailableBanner() {
+    if (!state.showUpdateBanner || state.updateInfo == null) {
+      return const SizedBox.shrink();
+    }
+    final update = state.updateInfo!;
+    final progress = state.updateDownloadProgress;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Container(
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: .94),
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(color: emerald.withValues(alpha: .35)),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x0D0F1E3A),
+              blurRadius: 16,
+              offset: Offset(0, 6),
+            ),
+          ],
+        ),
+        padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: emerald.withValues(alpha: .14),
+                    borderRadius: BorderRadius.circular(11),
+                  ),
+                  child: const Icon(
+                    Icons.system_update_alt_rounded,
+                    color: emerald,
+                    size: 18,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Still v${update.latestVersion} (Build ${update.latestBuild}) available',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                          color: ink,
+                        ),
+                      ),
+                      Text(
+                        progress != null
+                            ? 'Downloading update... ${(progress * 100).round()}%'
+                            : 'Tap Install to update directly in-app',
+                        style: const TextStyle(color: muted, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+                if (progress == null && onInstallUpdate != null)
+                  FilledButton.tonal(
+                    onPressed: onInstallUpdate,
+                    child: const Text('Install'),
+                  ),
+                if (progress == null && onDismissUpdateBanner != null)
+                  IconButton(
+                    tooltip: 'Dismiss',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: onDismissUpdateBanner,
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                  ),
+              ],
+            ),
+            if (progress != null) ...[
+              const SizedBox(height: 8),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(99),
+                child: LinearProgressIndicator(
+                  value: progress > 0 ? progress : null,
+                  minHeight: 5,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 
