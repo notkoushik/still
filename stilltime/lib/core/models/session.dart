@@ -453,20 +453,20 @@ List<ScreenDay> fillScreenWindow(
     byKey[dateKeyFor(midnight(now, -i))] ?? ScreenDay.empty(midnight(now, -i)),
 ];
 
-(DateTime, DateTime)? findFreeSlotForDuration({
+List<(DateTime, DateTime)> findFreeGapsOnDay({
   required DateTime studyDay,
-  required Duration duration,
+  required Duration minDuration,
   required List<Session> existing,
   required DateTime now,
   int boundaryHour = 0,
   int? ignoreSessionId,
 }) {
-  if (duration <= Duration.zero) return null;
+  if (minDuration <= Duration.zero) return const [];
   final (dayStart, dayEnd) = studyDayWindow(studyDay, boundaryHour);
   final latestEnd = dayEnd.isBefore(now) ? dayEnd : now;
   if (!latestEnd.isAfter(dayStart) ||
-      latestEnd.difference(dayStart) < duration) {
-    return null;
+      latestEnd.difference(dayStart) < minDuration) {
+    return const [];
   }
 
   final blockers = <(DateTime, DateTime)>[];
@@ -482,22 +482,40 @@ List<ScreenDay> fillScreenWindow(
   }
   blockers.sort((a, b) => a.$1.compareTo(b.$1));
 
-  // Build free gaps inside [dayStart, latestEnd] and pick the latest gap that fits.
   final gaps = <(DateTime, DateTime)>[];
   var cursor = dayStart;
   for (final (bStart, bEnd) in blockers) {
-    if (bStart.isAfter(cursor)) gaps.add((cursor, bStart));
+    if (bStart.isAfter(cursor) && bStart.difference(cursor) >= minDuration) {
+      gaps.add((cursor, bStart));
+    }
     if (bEnd.isAfter(cursor)) cursor = bEnd;
   }
-  if (latestEnd.isAfter(cursor)) gaps.add((cursor, latestEnd));
-
-  for (var i = gaps.length - 1; i >= 0; i--) {
-    final (gStart, gEnd) = gaps[i];
-    if (gEnd.difference(gStart) >= duration) {
-      return (gEnd.subtract(duration), gEnd);
-    }
+  if (latestEnd.isAfter(cursor) &&
+      latestEnd.difference(cursor) >= minDuration) {
+    gaps.add((cursor, latestEnd));
   }
-  return null;
+  return gaps;
+}
+
+(DateTime, DateTime)? findFreeSlotForDuration({
+  required DateTime studyDay,
+  required Duration duration,
+  required List<Session> existing,
+  required DateTime now,
+  int boundaryHour = 0,
+  int? ignoreSessionId,
+}) {
+  final gaps = findFreeGapsOnDay(
+    studyDay: studyDay,
+    minDuration: duration,
+    existing: existing,
+    now: now,
+    boundaryHour: boundaryHour,
+    ignoreSessionId: ignoreSessionId,
+  );
+  if (gaps.isEmpty) return null;
+  final last = gaps.last;
+  return (last.$2.subtract(duration), last.$2);
 }
 
 class Day {

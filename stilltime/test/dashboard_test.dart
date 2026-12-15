@@ -720,7 +720,7 @@ void main() {
     },
   );
 
-  testWidgets('logs a past session cleanly with Pick length by default', (
+  testWidgets('logs a past session cleanly on Playo-style slot timeline', (
     tester,
   ) async {
     const channel = MethodChannel('still/log');
@@ -770,8 +770,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Log a past session'), findsOneWidget);
-    expect(find.text('Pick length'), findsOneWidget);
-    expect(find.text('That time overlaps another session.'), findsNothing);
+    expect(find.text('Time'), findsOneWidget);
+    expect(
+      find.text('Already filled on this day (tap ruler or open slot below)'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Earlier Block'), findsWidgets);
     expect(find.text('Save 30m Study'), findsOneWidget);
 
     await tester.enterText(find.byType(TextFormField).first, 'Graph BFS');
