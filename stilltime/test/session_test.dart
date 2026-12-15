@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:stilltime/core/data/app_updater.dart';
 import 'package:stilltime/core/data/cloud_sync.dart';
 import 'package:stilltime/core/models/session.dart';
 
@@ -313,5 +314,36 @@ void main() {
     expect(outTopics.single['name'], 'SQL');
     expect(outSessions.single['topicId'], outTopics.single['id']);
     expect(outSessions.single['nextStep'], 'Review window functions');
+  });
+
+  test('compares CI/CD semantic versions and build numbers cleanly', () {
+    expect(AppUpdateService.normalizeVersionTag('v0.3.0+4'), '0.3.0');
+    expect(
+      AppUpdateService.isVersionNewer(
+        latestVersion: '0.3.0',
+        latestBuild: 3,
+        currentVersion: '0.2.0',
+        currentBuild: 2,
+      ),
+      isTrue,
+    );
+    expect(
+      AppUpdateService.isVersionNewer(
+        latestVersion: '0.2.0',
+        latestBuild: 3,
+        currentVersion: '0.2.0',
+        currentBuild: 2,
+      ),
+      isTrue,
+    );
+    expect(
+      AppUpdateService.isVersionNewer(
+        latestVersion: '0.2.0',
+        latestBuild: 2,
+        currentVersion: '0.2.0',
+        currentBuild: 2,
+      ),
+      isFalse,
+    );
   });
 }

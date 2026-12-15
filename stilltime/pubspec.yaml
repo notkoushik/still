@@ -9,7 +9,9 @@ dependencies:
   flutter:
     sdk: flutter
   flutter_riverpod: ^3.5.0
+  http: ^1.7.0
   supabase_flutter: ^2.18.5
+  url_launcher: ^6.3.3
 dev_dependencies:
   flutter_test:
     sdk: flutter

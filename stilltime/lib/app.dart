@@ -6,11 +6,11 @@ import 'core/theme/design.dart';
 import 'features/history/history_view.dart';
 import 'features/history/session_editor.dart';
 import 'features/profile/profile_page.dart';
+import 'features/profile/settings_page.dart';
 import 'features/screentime/screen_time_view.dart';
 import 'features/timer/focus_sounds_sheet.dart';
 import 'features/timer/timer_sheets.dart';
 import 'features/timer/today_view.dart';
-import 'features/topics/cloud_sync_sheet.dart';
 import 'features/topics/topics_view.dart';
 
 class StillApp extends StatelessWidget {
@@ -202,56 +202,19 @@ class _DashboardState extends ConsumerState<Dashboard>
   }
 
   void _openBackupSheet() {
-    final s = ref.read(stillControllerProvider);
-    final ctrl = ref.read(stillControllerProvider.notifier);
-    final totalLogged = s.sessions
-        .where((item) => !item.isBreak)
-        .fold(Duration.zero, (sum, item) => sum + item.elapsed(s.now));
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => BackupSheet(
-        sessionsCount: s.sessions.length,
-        topicsCount: s.topics.length,
-        screenDaysCount: s.screenDays.length,
-        totalTracked: totalLogged,
-        studyDayHour: s.studyDayHour,
-        forgottenMinutes: s.forgottenThresholdMinutes,
-        hideWidgetNotes: s.hideWidgetNotes,
-        lastBackupAt: s.lastBackupAt,
-        now: s.now,
-        cloudUserEmail: s.cloudUserEmail,
-        profile: s.profile,
-        permissions: s.permissions,
-        onOpenProfile: _openProfilePage,
-        onOpenCloudSync: _openCloudSyncSheet,
-        onGrantUsageAccess: ctrl.openUsageSettings,
-        onGrantNotifications: () => ctrl.sync('requestNotificationPermission'),
-        onGrantExactAlarms: ctrl.openExactAlarmSettings,
-        onChangeStudyDayHour: ctrl.setStudyDayHour,
-        onChangeForgottenMinutes: ctrl.setForgottenThreshold,
-        onChangeHideWidgetNotes: ctrl.setHideWidgetNotes,
-        onExportJson: () => ctrl.runExportAction('exportJson'),
-        onExportCsv: () => ctrl.runExportAction('exportCsv'),
-        onImportJson: _previewAndRestore,
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SettingsPage(onImportJson: _previewAndRestore),
       ),
     );
   }
 
-  void _openCloudSyncSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (_) => const CloudSyncSheet(),
-    );
-  }
-
   void _openProfilePage() {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const ProfilePage()));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ProfilePage(onOpenSettings: _openBackupSheet),
+      ),
+    );
   }
 
   void _openFocusSoundsSheet() {

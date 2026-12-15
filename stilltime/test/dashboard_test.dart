@@ -485,6 +485,11 @@ void main() {
       // Test Settings & Backup restore preview dialog
       await tester.tap(find.byIcon(Icons.tune_rounded));
       await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.textContaining('No backup saved yet'),
+        150,
+        scrollable: find.byType(Scrollable).last,
+      );
       expect(find.textContaining('No backup saved yet'), findsOneWidget);
 
       await tester.scrollUntilVisible(
@@ -860,22 +865,23 @@ void main() {
       await tester.pumpWidget(const StillApp());
       await tester.pumpAndSettle();
 
-      // Check Settings Permissions card
+      // Check Settings page Permissions & CI/CD Updates card
       await tester.tap(find.byIcon(Icons.tune_rounded));
       await tester.pumpAndSettle();
       expect(find.text('Permissions'), findsOneWidget);
       expect(find.text('1/3 active'), findsOneWidget);
       expect(find.text('Phone screen time (Usage access)'), findsOneWidget);
+      expect(find.text('CI/CD App Updates'), findsOneWidget);
+      expect(find.text('Check for updates'), findsOneWidget);
 
-      // Tap Profile shortcut inside Settings -> opens ProfilePage
+      // Tap Profile shortcut inside Settings -> opens redesigned ProfilePage
       await tester.tap(find.text('Profile & Multi-User'));
       await tester.pumpAndSettle();
       expect(find.text('Profile'), findsOneWidget);
-      expect(find.text('Multi-user & Supabase Sync'), findsOneWidget);
-      expect(
-        find.text('https://cctxwodupxnibaymwrid.supabase.co'),
-        findsWidgets,
-      );
+      expect(find.text("Today's focus"), findsOneWidget);
+      expect(find.text('All time'), findsOneWidget);
+      expect(find.text('Preferences'), findsOneWidget);
+      expect(find.text('Your data'), findsOneWidget);
 
       await tester.tap(find.text('Edit'));
       await tester.pumpAndSettle();
@@ -890,6 +896,16 @@ void main() {
 
       expect(profileName, 'Koushik');
       expect(find.text('Koushik'), findsWidgets);
+
+      // Open Backup & sync sheet from Profile -> verifies pre-filled Supabase URL
+      await tester.ensureVisible(find.text('Backup & sync'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Backup & sync'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('https://cctxwodupxnibaymwrid.supabase.co'),
+        findsWidgets,
+      );
 
       await tester.pumpWidget(const SizedBox());
     },

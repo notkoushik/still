@@ -290,9 +290,38 @@ class _CloudSyncSheetState extends ConsumerState<CloudSyncSheet> {
                 label: Text(state.cloudBusy ? 'Syncing...' : 'Sync now'),
               ),
               const SizedBox(height: 8),
-              TextButton(
-                onPressed: state.cloudBusy ? null : ctrl.signOutCloud,
-                child: const Text('Sign out'),
+              OutlinedButton.icon(
+                onPressed: state.cloudBusy
+                    ? null
+                    : () async {
+                        final clear = await showDialog<bool>(
+                          context: context,
+                          builder: (ctx) => AlertDialog(
+                            title: const Text('Switch account?'),
+                            content: const Text(
+                              'Clear this device’s local sessions so the next person starts with their own clean workspace?',
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(ctx, false),
+                                child: const Text('Keep local & sign out'),
+                              ),
+                              FilledButton(
+                                onPressed: () => Navigator.pop(ctx, true),
+                                child: const Text('Clear local & switch'),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (clear == null) return;
+                        if (clear) {
+                          await ctrl.switchAccountAndResetLocal();
+                        } else {
+                          await ctrl.signOutCloud();
+                        }
+                      },
+                icon: const Icon(Icons.switch_account_outlined, size: 18),
+                label: const Text('Switch user / Sign out'),
               ),
             ],
           ],

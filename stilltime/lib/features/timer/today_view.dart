@@ -788,12 +788,26 @@ class TodayView extends StatelessWidget {
                 ),
                 const SizedBox(width: 8),
                 Expanded(
-                  child: Text(
-                    'Saved ${brief(saved.elapsed(state.now))} · Leave a note or next step?',
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13.5,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Saved ${brief(saved.elapsed(state.now))} · Leave a note or next step?',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${saved.name} · ${fullDateLabel(saved.start)} · ${clock12Label(saved.start)} – ${saved.end == null ? 'now' : clock12Label(saved.end!)}',
+                        style: const TextStyle(
+                          color: muted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 IconButton(

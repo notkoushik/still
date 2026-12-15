@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide Session;
 import '../models/session.dart';
+import 'app_updater.dart';
 import 'cloud_sync.dart';
 
 class BreakOffer {
@@ -182,6 +183,8 @@ class StillState {
     this.lastCloudUserId = '',
     this.cloudUserEmail,
     this.cloudBusy = false,
+    this.checkingUpdate = false,
+    this.updateInfo,
     this.notice,
     this.error,
   });
@@ -226,6 +229,8 @@ class StillState {
   final String lastCloudUserId;
   final String? cloudUserEmail;
   final bool cloudBusy;
+  final bool checkingUpdate;
+  final AppUpdateInfo? updateInfo;
   final String? notice;
   final String? error;
 
@@ -322,6 +327,8 @@ class StillState {
     String? lastCloudUserId,
     Object? cloudUserEmail = _sentinel,
     bool? cloudBusy,
+    bool? checkingUpdate,
+    Object? updateInfo = _sentinel,
     Object? notice = _sentinel,
     Object? error = _sentinel,
   }) => StillState(
@@ -383,6 +390,10 @@ class StillState {
         ? this.cloudUserEmail
         : cloudUserEmail as String?,
     cloudBusy: cloudBusy ?? this.cloudBusy,
+    checkingUpdate: checkingUpdate ?? this.checkingUpdate,
+    updateInfo: identical(updateInfo, _sentinel)
+        ? this.updateInfo
+        : updateInfo as AppUpdateInfo?,
     notice: identical(notice, _sentinel) ? this.notice : notice as String?,
     error: identical(error, _sentinel) ? this.error : error as String?,
   );
@@ -1270,6 +1281,27 @@ class StillController extends Notifier<StillState> {
     try {
       await channel.invokeMethod<dynamic>('openExactAlarmSettings');
     } catch (_) {}
+  }
+
+  Future<void> checkForUpdates() async {
+    if (state.checkingUpdate) return;
+    state = state.copyWith(checkingUpdate: true);
+    try {
+      final info = await AppUpdateService.checkForUpdate();
+      state = state.copyWith(
+        checkingUpdate: false,
+        updateInfo: info,
+        notice: info.isUpdateAvailable
+            ? 'New CI/CD build v${info.latestVersion} available!'
+            : 'Still v${info.currentVersion} is up to date.',
+      );
+    } catch (e) {
+      state = state.copyWith(
+        checkingUpdate: false,
+        error:
+            'Could not check GitHub Releases (${e.toString().replaceFirst('Bad state: ', '')}).',
+      );
+    }
   }
 
   Future<void> _ensureCloudReady() async {

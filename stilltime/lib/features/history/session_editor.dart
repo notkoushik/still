@@ -336,30 +336,16 @@ class _EditorState extends State<Editor> {
                 if (durationOnly) ...[
                   Row(
                     children: [
-                      const Text(
-                        'Day',
-                        style: TextStyle(
-                          color: muted,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
+                      Expanded(
+                        child: Text(
+                          'Day · ${fullDateLabel(durationDay)}',
+                          style: const TextStyle(
+                            color: muted,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 10),
-                      ChoiceChip(
-                        label: const Text('Today'),
-                        selected: durationDay == todayStudy,
-                        onSelected: (_) =>
-                            setState(() => durationDay = todayStudy),
-                      ),
-                      const SizedBox(width: 6),
-                      ChoiceChip(
-                        label: const Text('Yesterday'),
-                        selected: durationDay == midnight(todayStudy, -1),
-                        onSelected: (_) => setState(
-                          () => durationDay = midnight(todayStudy, -1),
-                        ),
-                      ),
-                      const Spacer(),
                       IconButton(
                         tooltip: 'Pick another date',
                         visualDensity: VisualDensity.compact,
@@ -368,6 +354,25 @@ class _EditorState extends State<Editor> {
                           size: 18,
                         ),
                         onPressed: pickDurationDate,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const Text('Today'),
+                        selected: durationDay == todayStudy,
+                        onSelected: (_) =>
+                            setState(() => durationDay = todayStudy),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Yesterday'),
+                        selected: durationDay == midnight(todayStudy, -1),
+                        onSelected: (_) => setState(
+                          () => durationDay = midnight(todayStudy, -1),
+                        ),
                       ),
                     ],
                   ),
@@ -420,52 +425,115 @@ class _EditorState extends State<Editor> {
                   if (hasFreeSlot)
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
+                        horizontal: 12,
+                        vertical: 10,
                       ),
                       decoration: BoxDecoration(
                         color: emerald.withValues(alpha: .10),
-                        borderRadius: BorderRadius.circular(12),
+                        borderRadius: BorderRadius.circular(14),
                       ),
                       child: Row(
                         children: [
                           const Icon(
-                            Icons.check_circle_outline_rounded,
-                            size: 16,
+                            Icons.schedule_rounded,
+                            size: 18,
                             color: emerald,
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 10),
                           Expanded(
-                            child: Text(
-                              'Fits cleanly · ${dayHeading(durationDay, now, boundaryHour: widget.studyDayHour)}, ${timeLabel(effStart)} – ${timeLabel(effEnd)}',
-                              style: const TextStyle(
-                                color: ink,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                              ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${clock12Label(effStart)} – ${clock12Label(effEnd)}',
+                                  style: const TextStyle(
+                                    color: ink,
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  '${fullDateLabel(effStart)} · ${brief(effEnd.difference(effStart))} (${dayHeading(durationDay, now, boundaryHour: widget.studyDayHour)})',
+                                  style: const TextStyle(
+                                    color: muted,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
                             ),
+                          ),
+                          TextButton(
+                            onPressed: () => setState(() {
+                              start = effStart;
+                              end = effEnd;
+                              durationOnly = false;
+                            }),
+                            child: const Text('Change'),
                           ),
                         ],
                       ),
                     )
                   else
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
-                      ),
-                      decoration: BoxDecoration(
-                        color: coral.withValues(alpha: .12),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Text(
-                        'No ${brief(Duration(minutes: durationMinutes))} open gap on ${dayHeading(durationDay, now, boundaryHour: widget.studyDayHour)}. Pick a shorter length or switch to Start & end.',
-                        style: const TextStyle(
-                          color: ink,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
+                    Builder(
+                      builder: (_) {
+                        final dayWin = studyDayWindow(
+                          durationDay,
+                          widget.studyDayHour,
+                        );
+                        final blockersOnDay = widget.sessions
+                            .where(
+                              (s) =>
+                                  s.id != widget.session?.id &&
+                                  s.start.isBefore(dayWin.$2) &&
+                                  (s.end == null || s.end!.isAfter(dayWin.$1)),
+                            )
+                            .take(2)
+                            .toList();
+                        final reason = blockersOnDay.isEmpty
+                            ? 'Only ${now.difference(dayWin.$1).inMinutes}m has passed so far on ${fullDateLabel(durationDay)}.'
+                            : 'Existing on ${fullDateLabel(durationDay)}: ${blockersOnDay.map((b) => '${b.name} (${clock12Label(b.start)}–${b.end == null ? 'now' : clock12Label(b.end!)})').join(', ')}';
+                        return Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: coral.withValues(alpha: .12),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'No ${brief(Duration(minutes: durationMinutes))} free gap fits automatically on ${dayHeading(durationDay, now, boundaryHour: widget.studyDayHour)}.',
+                                style: const TextStyle(
+                                  color: ink,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                reason,
+                                style: const TextStyle(
+                                  color: muted,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              ActionChip(
+                                avatar: const Icon(
+                                  Icons.schedule_rounded,
+                                  size: 15,
+                                ),
+                                label: const Text(
+                                  'Pick exact Start & end time',
+                                ),
+                                onPressed: () =>
+                                    setState(() => durationOnly = false),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
                     ),
                 ] else ...[
                   Row(
@@ -503,7 +571,7 @@ class _EditorState extends State<Editor> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Overlaps "${conflict.name}" (${timeRangeLabel(conflict)})',
+                            'Overlaps "${conflict.name}" · ${fullDateLabel(conflict.start)} (${clock12Label(conflict.start)} – ${conflict.end == null ? 'now' : clock12Label(conflict.end!)})',
                             style: const TextStyle(
                               color: ink,
                               fontSize: 12.5,
@@ -688,7 +756,7 @@ class _TimeSlotButton extends StatelessWidget {
             ),
             const SizedBox(height: 3),
             Text(
-              timeLabel(value),
+              clock12Label(value),
               style: const TextStyle(
                 fontFamily: displayFont,
                 fontSize: 18,
@@ -697,11 +765,7 @@ class _TimeSlotButton extends StatelessWidget {
               ),
             ),
             Text(
-              dayHeading(
-                studyDateOf(value, boundaryHour),
-                now,
-                boundaryHour: boundaryHour,
-              ),
+              fullDateLabel(value),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(color: muted, fontSize: 11.5),

@@ -669,6 +669,14 @@ String dateLabel(DateTime d) =>
     '${days[d.weekday - 1]}, ${d.day} ${months[d.month - 1]}';
 String timeLabel(DateTime d) => '${two(d.hour)}:${two(d.minute)}';
 
+String clock12Label(DateTime d) {
+  final h = d.hour % 12 == 0 ? 12 : d.hour % 12;
+  final suffix = d.hour < 12 ? 'AM' : 'PM';
+  return '$h:${two(d.minute)} $suffix';
+}
+
+String fullDateLabel(DateTime d) => '${dateLabel(d)} ${d.year}';
+
 String dayHeading(DateTime date, DateTime now, {int boundaryHour = 0}) {
   final today = studyDateOf(now, boundaryHour);
   if (date == today) return 'Today';
