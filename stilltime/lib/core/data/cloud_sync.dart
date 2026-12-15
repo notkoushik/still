@@ -127,11 +127,18 @@ class CloudSyncService {
     );
   }
 
-  Future<AuthResponse> signUpWithPassword(String email, String password) async {
-    if (!_initialized) throw StateError('Connect Supabase project first.');
+  Future<AuthResponse> signUpWithPassword(
+    String email,
+    String password, {
+    String displayName = '',
+  }) async {
+    if (!_initialized) throw StateError('Cloud service unavailable.');
     return Supabase.instance.client.auth.signUp(
       email: email.trim(),
       password: password,
+      data: displayName.trim().isNotEmpty
+          ? {'display_name': displayName.trim()}
+          : null,
       emailRedirectTo: redirectUrl,
     );
   }

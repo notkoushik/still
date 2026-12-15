@@ -1141,10 +1141,15 @@ void main() {
       expect(find.text('Sign in to Still'), findsWidgets);
       expect(find.text('Email'), findsOneWidget);
       expect(find.text('Password'), findsOneWidget);
-      expect(
-        find.text('https://cctxwodupxnibaymwrid.supabase.co'),
-        findsOneWidget,
-      );
+      expect(find.text('Supabase Project URL'), findsNothing);
+      expect(find.text('Connect DB'), findsNothing);
+
+      await tester.tap(find.text('Create account'));
+      await tester.pumpAndSettle();
+      expect(find.text('Create your account'), findsOneWidget);
+      expect(find.text('Full name'), findsOneWidget);
+      expect(find.text('Confirm password'), findsOneWidget);
+      expect(find.text('Daily focus target'), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox());
     },

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/data/still_controller.dart';
+import '../../core/models/session.dart';
 import '../../core/theme/design.dart';
 
 class AuthPage extends ConsumerStatefulWidget {
@@ -13,61 +14,186 @@ class AuthPage extends ConsumerStatefulWidget {
 }
 
 class _AuthPageState extends ConsumerState<AuthPage> {
+  final _nameCtrl = TextEditingController();
+  final _roleCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
-  late final TextEditingController _urlCtrl;
-  late final TextEditingController _keyCtrl;
+  final _confirmCtrl = TextEditingController();
 
   bool _createAccount = false;
   bool _hidePassword = true;
-  bool _showProjectConfig = false;
+  bool _hideConfirm = true;
+  int _dailyGoalMinutes = 120;
+  String? _inlineError;
 
-  @override
-  void initState() {
-    super.initState();
-    final state = ref.read(stillControllerProvider);
-    _urlCtrl = TextEditingController(text: state.effectiveCloudUrl);
-    _keyCtrl = TextEditingController(text: state.effectiveCloudKey);
-    _showProjectConfig = !state.hasCloudProject;
-  }
+  static const _goalOptions = [60, 120, 180, 240];
 
   @override
   void dispose() {
+    _nameCtrl.dispose();
+    _roleCtrl.dispose();
     _emailCtrl.dispose();
     _passCtrl.dispose();
-    _urlCtrl.dispose();
-    _keyCtrl.dispose();
+    _confirmCtrl.dispose();
     super.dispose();
   }
 
+  InputDecoration _fieldDecoration({
+    required String label,
+    required String hint,
+    required IconData icon,
+    Widget? suffixIcon,
+  }) => InputDecoration(
+    filled: true,
+    fillColor: const Color(0xFFF5F8FD),
+    prefixIcon: Icon(icon, size: 19, color: muted),
+    suffixIcon: suffixIcon,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(16),
+      borderSide: const BorderSide(color: Color(0xFFE1E9F4)),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(16),
+      borderSide: const BorderSide(color: blue, width: 1.5),
+    ),
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(16),
+      borderSide: const BorderSide(color: Color(0xFFE1E9F4)),
+    ),
+    labelText: label,
+    hintText: hint,
+  );
+
   Future<void> _submit() async {
-    final ctrl = ref.read(stillControllerProvider.notifier);
-    if (_createAccount) {
-      await ctrl.signUpCloudPassword(_emailCtrl.text, _passCtrl.text);
-    } else {
-      await ctrl.signInCloudPassword(_emailCtrl.text, _passCtrl.text);
+    FocusScope.of(context).unfocus();
+    setState(() => _inlineError = null);
+
+    final email = _emailCtrl.text.trim();
+    final pass = _passCtrl.text;
+
+    if (!email.contains('@') || !email.contains('.')) {
+      setState(() => _inlineError = 'Enter a valid email address.');
+      return;
     }
+
+    if (_createAccount) {
+      if (_nameCtrl.text.trim().isEmpty) {
+        setState(() => _inlineError = 'Enter your name to personalize Still.');
+        return;
+      }
+      if (pass.length < 6) {
+        setState(
+          () => _inlineError = 'Use at least 6 characters for your password.',
+        );
+        return;
+      }
+      if (_confirmCtrl.text != pass) {
+        setState(() => _inlineError = 'Passwords do not match.');
+        return;
+      }
+      final ok = await ref
+          .read(stillControllerProvider.notifier)
+          .signUpCloudPassword(
+            email,
+            pass,
+            displayName: _nameCtrl.text,
+            roleTitle: _roleCtrl.text,
+            dailyGoalMinutes: _dailyGoalMinutes,
+          );
+      if (!mounted) return;
+      final next = ref.read(stillControllerProvider);
+      if (!ok) {
+        setState(
+          () => _inlineError = next.error ?? 'Could not create your account.',
+        );
+        return;
+      }
+      if (next.cloudUserEmail != null && Navigator.canPop(context)) {
+        Navigator.pop(context, true);
+      }
+      return;
+    }
+
+    if (pass.isEmpty) {
+      setState(() => _inlineError = 'Enter your password.');
+      return;
+    }
+    final ok = await ref
+        .read(stillControllerProvider.notifier)
+        .signInCloudPassword(email, pass);
     if (!mounted) return;
     final next = ref.read(stillControllerProvider);
+    if (!ok) {
+      setState(() => _inlineError = next.error ?? 'Invalid email or password.');
+      return;
+    }
     if (next.cloudUserEmail != null && Navigator.canPop(context)) {
       Navigator.pop(context, true);
+    }
+  }
+
+  Future<void> _sendMagicLink() async {
+    FocusScope.of(context).unfocus();
+    final email = _emailCtrl.text.trim();
+    if (!email.contains('@') || !email.contains('.')) {
+      setState(() => _inlineError = 'Enter your email address first.');
+      return;
+    }
+    setState(() => _inlineError = null);
+    await ref.read(stillControllerProvider.notifier).sendCloudMagicLink(email);
+    if (!mounted) return;
+    final err = ref.read(stillControllerProvider).error;
+    if (err != null) {
+      setState(() => _inlineError = err);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(stillControllerProvider);
-    final ctrl = ref.read(stillControllerProvider.notifier);
-    final connected = state.hasCloudProject;
+    final pass = _passCtrl.text;
+    final confirm = _confirmCtrl.text;
+    final passwordsMatch = confirm.isNotEmpty && confirm == pass;
 
     return Scaffold(
       backgroundColor: paper,
       body: Stack(
         children: [
-          const SizedBox(
-            height: 290,
-            width: double.infinity,
-            child: CustomPaint(painter: Horizon(HorizonMood.study)),
+          // Clean airy Liquid Glass backdrop with full ink contrast
+          Container(
+            height: 340,
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Color(0xFFE5EFFD), Color(0xFFF1F6FE), paper],
+              ),
+            ),
+          ),
+          Positioned(
+            top: -50,
+            right: -30,
+            child: Container(
+              width: 210,
+              height: 210,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: blue.withValues(alpha: .10),
+              ),
+            ),
+          ),
+          Positioned(
+            top: 40,
+            left: -50,
+            child: Container(
+              width: 170,
+              height: 170,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: emerald.withValues(alpha: .08),
+              ),
+            ),
           ),
           SafeArea(
             child: Center(
@@ -83,116 +209,98 @@ class _AuthPageState extends ConsumerState<AuthPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
-                        children: [
-                          if (Navigator.canPop(context))
-                            GlassPressable(
-                              onTap: () => Navigator.pop(context, false),
-                              child: const Glass(
-                                radius: 22,
-                                child: SizedBox(
-                                  width: 40,
-                                  height: 40,
-                                  child: Icon(
-                                    Icons.chevron_left_rounded,
-                                    size: 24,
-                                    color: ink,
+                      if (Navigator.canPop(context))
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: GlassPressable(
+                            onTap: () => Navigator.pop(context, false),
+                            child: Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: .85),
+                                shape: BoxShape.circle,
+                                border: Border.all(color: Colors.white),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x0D0F1E3A),
+                                    blurRadius: 12,
+                                    offset: Offset(0, 4),
                                   ),
-                                ),
+                                ],
                               ),
-                            )
-                          else
-                            const SizedBox(width: 40, height: 40),
-                          const Spacer(),
-                          GlassPressable(
-                            onTap: () => setState(
-                              () => _showProjectConfig = !_showProjectConfig,
-                            ),
-                            child: Glass(
-                              radius: 18,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 7,
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      connected
-                                          ? Icons.cloud_done_outlined
-                                          : Icons.settings_outlined,
-                                      size: 15,
-                                      color: connected ? emerald : ink,
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      connected ? 'Supabase' : 'Connect DB',
-                                      style: const TextStyle(
-                                        fontSize: 12.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: ink,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                              child: const Icon(
+                                Icons.chevron_left_rounded,
+                                size: 24,
+                                color: ink,
                               ),
                             ),
                           ),
-                        ],
-                      ),
+                        ),
                       const SizedBox(height: 18),
-                      Container(
-                        width: 56,
-                        height: 56,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: .9),
-                          shape: BoxShape.circle,
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x160F1E3A),
-                              blurRadius: 18,
-                              offset: Offset(0, 6),
+                      Center(
+                        child: Container(
+                          width: 60,
+                          height: 60,
+                          decoration: BoxDecoration(
+                            gradient: const LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: [Color(0xFF2C7BE5), Color(0xFF1D4ED8)],
                             ),
-                          ],
-                        ),
-                        child: const Icon(
-                          Icons.timelapse_rounded,
-                          size: 28,
-                          color: blue,
+                            borderRadius: BorderRadius.circular(18),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x302C7BE5),
+                                blurRadius: 20,
+                                offset: Offset(0, 8),
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            Icons.timelapse_rounded,
+                            size: 30,
+                            color: Colors.white,
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 16),
                       Text(
                         _createAccount
-                            ? 'Create your Still account'
+                            ? 'Create your account'
                             : 'Sign in to Still',
                         textAlign: TextAlign.center,
                         style: const TextStyle(
                           fontFamily: displayFont,
-                          fontSize: 27,
+                          fontSize: 28,
                           fontWeight: FontWeight.w700,
                           letterSpacing: -0.7,
                           color: ink,
                         ),
                       ),
                       const SizedBox(height: 6),
-                      const Text(
-                        'Your sessions, topics, screen insights, and profile stay synced cleanly in Postgres.',
+                      Text(
+                        _createAccount
+                            ? 'Personalize your daily focus goal and sync your sessions everywhere.'
+                            : 'Track focus time, balance phone usage, and stay synced across devices.',
                         textAlign: TextAlign.center,
-                        style: TextStyle(color: muted, fontSize: 13.5),
+                        style: const TextStyle(
+                          color: Color(0xFF53647E),
+                          fontSize: 13.5,
+                          height: 1.4,
+                        ),
                       ),
                       const SizedBox(height: 22),
                       Container(
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: .96),
+                          color: Colors.white,
                           borderRadius: BorderRadius.circular(28),
+                          border: Border.all(color: const Color(0xFFE6EDF8)),
                           boxShadow: const [
                             BoxShadow(
-                              color: Color(0x120F1E3A),
-                              blurRadius: 26,
-                              offset: Offset(0, 10),
+                              color: Color(0x100F1E3A),
+                              blurRadius: 28,
+                              offset: Offset(0, 12),
                             ),
                           ],
                         ),
@@ -200,135 +308,119 @@ class _AuthPageState extends ConsumerState<AuthPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (_showProjectConfig) ...[
+                            Switcher(
+                              const ['Sign in', 'Create account'],
+                              _createAccount ? 1 : 0,
+                              (i) => setState(() {
+                                _createAccount = i == 1;
+                                _inlineError = null;
+                              }),
+                              height: 42,
+                            ),
+                            const SizedBox(height: 18),
+                            if (_inlineError != null) ...[
                               Container(
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  color: paper,
-                                  borderRadius: BorderRadius.circular(18),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
                                 ),
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
+                                decoration: BoxDecoration(
+                                  color: coral.withValues(alpha: .10),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: coral.withValues(alpha: .32),
+                                  ),
+                                ),
+                                child: Row(
                                   children: [
-                                    const Text(
-                                      'Supabase project connection',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w700,
-                                        fontSize: 13.5,
-                                      ),
+                                    const Icon(
+                                      Icons.error_outline_rounded,
+                                      size: 18,
+                                      color: coral,
                                     ),
-                                    const SizedBox(height: 10),
-                                    TextField(
-                                      controller: _urlCtrl,
-                                      keyboardType: TextInputType.url,
-                                      decoration: InputDecoration(
-                                        filled: true,
-                                        fillColor: Colors.white,
-                                        border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            14,
-                                          ),
-                                          borderSide: BorderSide.none,
-                                        ),
-                                        labelText: 'Supabase Project URL',
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    TextField(
-                                      controller: _keyCtrl,
-                                      decoration: InputDecoration(
-                                        filled: true,
-                                        fillColor: Colors.white,
-                                        border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            14,
-                                          ),
-                                          borderSide: BorderSide.none,
-                                        ),
-                                        labelText:
-                                            'Publishable key (sb_publishable_...)',
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    FilledButton.tonal(
-                                      onPressed: state.cloudBusy
-                                          ? null
-                                          : () async {
-                                              final ok = await ctrl
-                                                  .saveCloudConfig(
-                                                    _urlCtrl.text,
-                                                    _keyCtrl.text,
-                                                  );
-                                              if (ok && mounted) {
-                                                setState(
-                                                  () => _showProjectConfig =
-                                                      false,
-                                                );
-                                              }
-                                            },
+                                    const SizedBox(width: 8),
+                                    Expanded(
                                       child: Text(
-                                        state.cloudBusy
-                                            ? 'Connecting...'
-                                            : 'Save Supabase project',
+                                        _inlineError!,
+                                        style: const TextStyle(
+                                          color: ink,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w500,
+                                        ),
                                       ),
                                     ),
                                   ],
                                 ),
                               ),
-                              const SizedBox(height: 16),
+                              const SizedBox(height: 14),
                             ],
-                            Switcher(
-                              const ['Sign in', 'Create account'],
-                              _createAccount ? 1 : 0,
-                              (i) => setState(() => _createAccount = i == 1),
-                              height: 40,
-                            ),
-                            const SizedBox(height: 16),
                             AutofillGroup(
                               child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
+                                  if (_createAccount) ...[
+                                    TextField(
+                                      controller: _nameCtrl,
+                                      textCapitalization:
+                                          TextCapitalization.words,
+                                      autofillHints: const [AutofillHints.name],
+                                      textInputAction: TextInputAction.next,
+                                      decoration: _fieldDecoration(
+                                        label: 'Full name',
+                                        hint: 'e.g. Koushik',
+                                        icon: Icons.person_outline_rounded,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    TextField(
+                                      controller: _roleCtrl,
+                                      textCapitalization:
+                                          TextCapitalization.words,
+                                      textInputAction: TextInputAction.next,
+                                      decoration: _fieldDecoration(
+                                        label: 'Focus role (optional)',
+                                        hint:
+                                            'e.g. Software Engineer, CS Student',
+                                        icon: Icons.work_outline_rounded,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                  ],
                                   TextField(
                                     controller: _emailCtrl,
                                     keyboardType: TextInputType.emailAddress,
                                     autofillHints: const [AutofillHints.email],
                                     textInputAction: TextInputAction.next,
-                                    decoration: InputDecoration(
-                                      filled: true,
-                                      fillColor: paper,
-                                      prefixIcon: const Icon(
-                                        Icons.mail_outline_rounded,
-                                        size: 20,
-                                      ),
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(16),
-                                        borderSide: BorderSide.none,
-                                      ),
-                                      labelText: 'Email',
-                                      hintText: 'you@example.com',
+                                    decoration: _fieldDecoration(
+                                      label: 'Email',
+                                      hint: 'you@example.com',
+                                      icon: Icons.mail_outline_rounded,
                                     ),
                                   ),
                                   const SizedBox(height: 10),
                                   TextField(
                                     controller: _passCtrl,
                                     obscureText: _hidePassword,
+                                    onChanged: (_) => setState(() {}),
                                     autofillHints: [
                                       _createAccount
                                           ? AutofillHints.newPassword
                                           : AutofillHints.password,
                                     ],
-                                    textInputAction: TextInputAction.done,
-                                    onSubmitted: (_) =>
-                                        connected && !state.cloudBusy
-                                        ? _submit()
-                                        : null,
-                                    decoration: InputDecoration(
-                                      filled: true,
-                                      fillColor: paper,
-                                      prefixIcon: const Icon(
-                                        Icons.lock_outline_rounded,
-                                        size: 20,
-                                      ),
+                                    textInputAction: _createAccount
+                                        ? TextInputAction.next
+                                        : TextInputAction.done,
+                                    onSubmitted: _createAccount
+                                        ? null
+                                        : (_) => state.cloudBusy
+                                              ? null
+                                              : _submit(),
+                                    decoration: _fieldDecoration(
+                                      label: 'Password',
+                                      hint: _createAccount
+                                          ? 'At least 6 characters'
+                                          : 'Enter your password',
+                                      icon: Icons.lock_outline_rounded,
                                       suffixIcon: IconButton(
                                         onPressed: () => setState(
                                           () => _hidePassword = !_hidePassword,
@@ -338,63 +430,166 @@ class _AuthPageState extends ConsumerState<AuthPage> {
                                               ? Icons.visibility_outlined
                                               : Icons.visibility_off_outlined,
                                           size: 20,
+                                          color: muted,
                                         ),
                                       ),
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(16),
-                                        borderSide: BorderSide.none,
-                                      ),
-                                      labelText: 'Password',
-                                      hintText: _createAccount
-                                          ? 'At least 6 characters'
-                                          : 'Your password',
                                     ),
                                   ),
+                                  if (_createAccount) ...[
+                                    const SizedBox(height: 10),
+                                    TextField(
+                                      controller: _confirmCtrl,
+                                      obscureText: _hideConfirm,
+                                      onChanged: (_) => setState(() {}),
+                                      textInputAction: TextInputAction.done,
+                                      onSubmitted: (_) =>
+                                          state.cloudBusy ? null : _submit(),
+                                      decoration: _fieldDecoration(
+                                        label: 'Confirm password',
+                                        hint: 'Re-enter your password',
+                                        icon: Icons.verified_user_outlined,
+                                        suffixIcon: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            if (passwordsMatch)
+                                              const Padding(
+                                                padding: EdgeInsets.only(
+                                                  right: 4,
+                                                ),
+                                                child: Icon(
+                                                  Icons.check_circle_rounded,
+                                                  size: 18,
+                                                  color: emerald,
+                                                ),
+                                              ),
+                                            IconButton(
+                                              onPressed: () => setState(
+                                                () => _hideConfirm =
+                                                    !_hideConfirm,
+                                              ),
+                                              icon: Icon(
+                                                _hideConfirm
+                                                    ? Icons.visibility_outlined
+                                                    : Icons
+                                                          .visibility_off_outlined,
+                                                size: 20,
+                                                color: muted,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 14),
+                                    Row(
+                                      children: [
+                                        const Text(
+                                          'Daily focus target',
+                                          style: TextStyle(
+                                            color: muted,
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                        const Spacer(),
+                                        Text(
+                                          brief(
+                                            Duration(
+                                              minutes: _dailyGoalMinutes,
+                                            ),
+                                          ),
+                                          style: const TextStyle(
+                                            color: blue,
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Row(
+                                      children: [
+                                        for (
+                                          var i = 0;
+                                          i < _goalOptions.length;
+                                          i++
+                                        ) ...[
+                                          if (i > 0) const SizedBox(width: 8),
+                                          Expanded(
+                                            child: ChoiceChip(
+                                              label: Center(
+                                                child: Text(
+                                                  '${_goalOptions[i] ~/ 60}h',
+                                                ),
+                                              ),
+                                              selected:
+                                                  _dailyGoalMinutes ==
+                                                  _goalOptions[i],
+                                              onSelected: (_) => setState(
+                                                () => _dailyGoalMinutes =
+                                                    _goalOptions[i],
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),
-                            const SizedBox(height: 16),
-                            FilledButton(
-                              onPressed: !connected || state.cloudBusy
-                                  ? null
-                                  : _submit,
-                              child: Text(
-                                state.cloudBusy
-                                    ? 'Please wait...'
-                                    : _createAccount
-                                    ? 'Create account'
-                                    : 'Sign in',
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            TextButton(
-                              onPressed: !connected || state.cloudBusy
-                                  ? null
-                                  : () => ctrl.sendCloudMagicLink(
-                                      _emailCtrl.text,
-                                    ),
-                              child: const Text(
-                                'Or email me a magic sign-in link',
-                              ),
-                            ),
-                            if (!connected)
-                              const Padding(
-                                padding: EdgeInsets.only(top: 6),
-                                child: Text(
-                                  'Add your Supabase Publishable key above (or configure SUPABASE_PUBLISHABLE_KEY in GitHub Secrets) to sign in.',
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(color: muted, fontSize: 12),
+                            if (!_createAccount) ...[
+                              const SizedBox(height: 6),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: TextButton(
+                                  onPressed: state.cloudBusy
+                                      ? null
+                                      : _sendMagicLink,
+                                  child: const Text(
+                                    'Email me a sign-in link',
+                                    style: TextStyle(fontSize: 12.5),
+                                  ),
                                 ),
                               ),
+                            ] else
+                              const SizedBox(height: 18),
+                            SizedBox(
+                              height: 50,
+                              child: FilledButton(
+                                onPressed: state.cloudBusy ? null : _submit,
+                                child: state.cloudBusy
+                                    ? const SizedBox(
+                                        width: 20,
+                                        height: 20,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2.2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : Text(
+                                        _createAccount
+                                            ? 'Create account'
+                                            : 'Sign in',
+                                        style: const TextStyle(
+                                          fontSize: 15.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                              ),
+                            ),
                           ],
                         ),
                       ),
                       if (widget.allowOfflineContinue &&
                           Navigator.canPop(context)) ...[
-                        const SizedBox(height: 12),
+                        const SizedBox(height: 14),
                         TextButton(
                           onPressed: () => Navigator.pop(context, false),
-                          child: const Text('Use offline on this device only'),
+                          child: const Text(
+                            'Continue offline on this device',
+                            style: TextStyle(color: muted),
+                          ),
                         ),
                       ],
                     ],

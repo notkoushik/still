@@ -1118,10 +1118,10 @@ class StillController extends Notifier<StillState> {
     });
   }
 
-  Future<void> signInCloudPassword(String email, String password) async {
+  Future<bool> signInCloudPassword(String email, String password) async {
     if (email.trim().isEmpty || password.isEmpty) {
       state = state.copyWith(error: 'Enter your email and password.');
-      return;
+      return false;
     }
     state = state.copyWith(cloudBusy: true);
     try {
@@ -1130,29 +1130,60 @@ class StillController extends Notifier<StillState> {
       state = state.copyWith(
         cloudBusy: false,
         cloudUserEmail: CloudSyncService.instance.currentUser?.email,
-        notice: 'Signed in to Supabase.',
+        notice: 'Welcome back to Still.',
       );
-      await syncWithSupabase();
+      await syncWithSupabase(quiet: true);
+      return true;
     } on AuthException catch (e) {
       state = state.copyWith(cloudBusy: false, error: e.message);
+      return false;
     } catch (e) {
-      state = state.copyWith(cloudBusy: false, error: e.toString());
+      state = state.copyWith(
+        cloudBusy: false,
+        error: e.toString().replaceFirst('Bad state: ', ''),
+      );
+      return false;
     }
   }
 
-  Future<void> signUpCloudPassword(String email, String password) async {
+  Future<bool> signUpCloudPassword(
+    String email,
+    String password, {
+    String displayName = '',
+    String roleTitle = '',
+    int? dailyGoalMinutes,
+  }) async {
     if (email.trim().isEmpty || password.length < 6) {
       state = state.copyWith(
         error: 'Enter a valid email and a password of 6+ characters.',
       );
-      return;
+      return false;
     }
     state = state.copyWith(cloudBusy: true);
     try {
       await _ensureCloudReady();
+      if (displayName.trim().isNotEmpty ||
+          roleTitle.trim().isNotEmpty ||
+          dailyGoalMinutes != null) {
+        await saveProfileLocally(
+          UserProfileData(
+            displayName: displayName.trim().isNotEmpty
+                ? displayName.trim()
+                : state.profile.displayName,
+            roleTitle: roleTitle.trim().isNotEmpty
+                ? roleTitle.trim()
+                : state.profile.roleTitle,
+            dailyGoalMinutes:
+                dailyGoalMinutes ?? state.profile.dailyGoalMinutes,
+            avatarColor: state.profile.avatarColor,
+          ),
+          pushRemote: false,
+        );
+      }
       final res = await CloudSyncService.instance.signUpWithPassword(
         email,
         password,
+        displayName: displayName,
       );
       final userEmail = res.session?.user.email;
       state = state.copyWith(
@@ -1163,12 +1194,18 @@ class StillController extends Notifier<StillState> {
             : 'Check your email to confirm your account, then sign in.',
       );
       if (userEmail != null) {
-        await syncWithSupabase();
+        await syncWithSupabase(quiet: true);
       }
+      return true;
     } on AuthException catch (e) {
       state = state.copyWith(cloudBusy: false, error: e.message);
+      return false;
     } catch (e) {
-      state = state.copyWith(cloudBusy: false, error: e.toString());
+      state = state.copyWith(
+        cloudBusy: false,
+        error: e.toString().replaceFirst('Bad state: ', ''),
+      );
+      return false;
     }
   }
 
@@ -1390,7 +1427,9 @@ class StillController extends Notifier<StillState> {
       state.effectiveCloudKey,
     );
     if (!ok) {
-      throw StateError('Connect your Supabase Project URL and key first.');
+      throw StateError(
+        'Cloud sync is not configured in this build yet. Add your project key under Backup & sync.',
+      );
     }
   }
 }
