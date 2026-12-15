@@ -148,6 +148,27 @@ class SettingsPage extends ConsumerWidget {
                           granted: state.permissions.usageAccess,
                           onTap: ctrl.openUsageSettings,
                         ),
+                        if (!state.permissions.usageAccess)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                                onPressed: ctrl.openAppInfoSettings,
+                                icon: const Icon(
+                                  Icons.settings_applications_outlined,
+                                  size: 16,
+                                ),
+                                label: const Text(
+                                  'Restricted setting? Open App Info (⋮ -> Allow)',
+                                  style: TextStyle(fontSize: 12),
+                                ),
+                              ),
+                            ),
+                          ),
                         _SettingsPermissionTile(
                           icon: Icons.notifications_active_outlined,
                           label: 'Timer & break notifications',

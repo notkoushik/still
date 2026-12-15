@@ -409,6 +409,10 @@ class MainActivity : FlutterActivity() {
                     ScreenTime.openUsageSettings(this)
                     result.success(true)
                 }
+                "openAppInfoSettings" -> {
+                    openAppDetailsSettings()
+                    result.success(true)
+                }
                 "requestNotificationPermission" -> {
                     requestNotificationsIfNeeded()
                     result.success(true)
@@ -476,6 +480,14 @@ class MainActivity : FlutterActivity() {
         } else {
             openAppNotificationSettings()
         }
+    }
+
+    private fun openAppDetailsSettings() {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", packageName, null)
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        startActivity(intent)
     }
 
     private fun openAppNotificationSettings() {

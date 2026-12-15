@@ -14,6 +14,7 @@ class ScreenTimeView extends StatefulWidget {
     required this.now,
     required this.appIcons,
     required this.onRequestPermission,
+    this.onOpenAppInfo,
     required this.onRefresh,
     required this.onFetchAppsRange,
     required this.onRequestIcons,
@@ -26,6 +27,7 @@ class ScreenTimeView extends StatefulWidget {
   final DateTime now;
   final Map<String, Uint8List> appIcons;
   final VoidCallback onRequestPermission;
+  final VoidCallback? onOpenAppInfo;
   final Future<void> Function() onRefresh;
   final Future<List<AppUsage>> Function(String fromKey, String toKey)
   onFetchAppsRange;
@@ -191,6 +193,7 @@ class _ScreenTimeViewState extends State<ScreenTimeView> {
         children: [
           _PermissionCard(
             onGrant: widget.onRequestPermission,
+            onOpenAppInfo: widget.onOpenAppInfo,
             onRefresh: widget.onRefresh,
           ),
         ],
@@ -535,8 +538,13 @@ class _ScreenTimeViewState extends State<ScreenTimeView> {
 }
 
 class _PermissionCard extends StatelessWidget {
-  const _PermissionCard({required this.onGrant, required this.onRefresh});
+  const _PermissionCard({
+    required this.onGrant,
+    this.onOpenAppInfo,
+    required this.onRefresh,
+  });
   final VoidCallback onGrant;
+  final VoidCallback? onOpenAppInfo;
   final Future<void> Function() onRefresh;
 
   @override
@@ -593,7 +601,56 @@ class _PermissionCard extends StatelessWidget {
           Icons.timer_outlined,
           'Measure phone distractions during Study & Work sessions',
         ),
-        const SizedBox(height: 22),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: paper,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.info_outline_rounded, size: 16, color: blue),
+                  SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'See "Controlled by restricted setting"?',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 12.5,
+                        color: ink,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'On Android 13+, apps installed outside Play Store need a one-time unlock: tap Open App Info below, tap ⋮ (or Restricted settings) -> Allow restricted settings, then tap Enable Usage Access.',
+                style: TextStyle(color: muted, fontSize: 12, height: 1.38),
+              ),
+              if (onOpenAppInfo != null) ...[
+                const SizedBox(height: 6),
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                  ),
+                  onPressed: onOpenAppInfo,
+                  icon: const Icon(
+                    Icons.settings_applications_outlined,
+                    size: 16,
+                  ),
+                  label: const Text('Open App Info'),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
         Row(
           children: [
             Expanded(

@@ -1519,6 +1519,12 @@ class StillController extends Notifier<StillState> {
     } catch (_) {}
   }
 
+  Future<void> openAppInfoSettings() async {
+    try {
+      await channel.invokeMethod<dynamic>('openAppInfoSettings');
+    } catch (_) {}
+  }
+
   Future<void> openExactAlarmSettings() async {
     try {
       await channel.invokeMethod<dynamic>('openExactAlarmSettings');

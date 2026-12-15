@@ -555,6 +555,7 @@ class _DashboardState extends ConsumerState<Dashboard>
                               now: state.now,
                               appIcons: state.appIcons,
                               onRequestPermission: ctrl.openUsageSettings,
+                              onOpenAppInfo: ctrl.openAppInfoSettings,
                               onRefresh: () => ctrl.sync('syncScreenTime'),
                               onFetchAppsRange: ctrl.fetchAppsRange,
                               onRequestIcons: ctrl.requestIcons,
