@@ -214,56 +214,57 @@ class _TextInputSheetState extends State<_TextInputSheet> {
   }
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    padding: EdgeInsets.fromLTRB(
-      22,
-      22,
-      22,
-      24 +
-          MediaQuery.viewInsetsOf(context).bottom +
-          MediaQuery.paddingOf(context).bottom,
-    ),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                widget.heading,
-                style: const TextStyle(
-                  fontFamily: displayFont,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        22,
+        22,
+        22,
+        24 + MediaQuery.paddingOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  widget.heading,
+                  style: const TextStyle(
+                    fontFamily: displayFont,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-            ),
-            IconButton(
-              tooltip: 'Close',
-              onPressed: () => Navigator.pop(context),
-              icon: const Icon(Icons.close_rounded),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _controller,
-          autofocus: true,
-          maxLength: widget.maxLength,
-          textInputAction: TextInputAction.done,
-          onSubmitted: (v) => Navigator.pop(context, v),
-          decoration: InputDecoration(
-            labelText: widget.label,
-            hintText: widget.hint,
+              IconButton(
+                tooltip: 'Close',
+                onPressed: () => Navigator.pop(context),
+                icon: const Icon(Icons.close_rounded),
+              ),
+            ],
           ),
-        ),
-        const SizedBox(height: 14),
-        FilledButton(
-          onPressed: () => Navigator.pop(context, _controller.text),
-          child: Text(widget.submitLabel),
-        ),
-      ],
+          const SizedBox(height: 12),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            maxLength: widget.maxLength,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (v) => Navigator.pop(context, v),
+            decoration: InputDecoration(
+              labelText: widget.label,
+              hintText: widget.hint,
+            ),
+          ),
+          const SizedBox(height: 14),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, _controller.text),
+            child: Text(widget.submitLabel),
+          ),
+        ],
+      ),
     ),
   );
 }

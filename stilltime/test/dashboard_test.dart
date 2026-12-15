@@ -914,4 +914,52 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     },
   );
+
+  testWidgets(
+    'keeps Note field visible above keyboard inside Log a past session',
+    (tester) async {
+      const channel = MethodChannel('still/log');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        return {
+          'sessions': const [],
+          'topics': const [],
+          'hasUsagePermission': false,
+          'screenDays': const [],
+          'todayApps': const [],
+        };
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      addTearDown(tester.view.resetViewInsets);
+
+      await tester.pumpWidget(const StillApp());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.add_rounded));
+      await tester.pumpAndSettle();
+
+      final noteFinder = find.byType(TextFormField).first;
+      await tester.ensureVisible(noteFinder);
+      await tester.tap(noteFinder);
+      await tester.pump();
+
+      // Simulate the soft keyboard sliding up (300 logical dp at 3.0 DPR).
+      tester.view.viewInsets = FakeViewPadding(
+        bottom: 300 * tester.view.devicePixelRatio,
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(noteFinder, 'Focused notes stay visible');
+      await tester.pumpAndSettle();
+
+      final screenLogicalHeight =
+          tester.view.physicalSize.height / tester.view.devicePixelRatio;
+      final keyboardTop = screenLogicalHeight - 300;
+      final textRect = tester.getRect(find.text('Focused notes stay visible'));
+      expect(textRect.bottom, lessThanOrEqualTo(keyboardTop));
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

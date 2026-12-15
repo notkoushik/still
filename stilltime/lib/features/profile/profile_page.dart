@@ -927,145 +927,146 @@ class _EditProfileSheetState extends State<_EditProfileSheet> {
   }
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    padding: EdgeInsets.fromLTRB(
-      22,
-      22,
-      22,
-      24 +
-          MediaQuery.viewInsetsOf(context).bottom +
-          MediaQuery.paddingOf(context).bottom,
-    ),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Edit profile',
-                style: TextStyle(
-                  fontFamily: displayFont,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            IconButton(
-              tooltip: 'Close',
-              onPressed: () => Navigator.pop(context),
-              icon: const Icon(Icons.close_rounded),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _nameCtrl,
-          maxLength: 40,
-          decoration: InputDecoration(
-            filled: true,
-            fillColor: paper,
-            counterText: '',
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(14),
-              borderSide: BorderSide.none,
-            ),
-            labelText: 'Your name',
-            hintText: 'e.g. Koushik',
-          ),
-        ),
-        const SizedBox(height: 10),
-        TextField(
-          controller: _roleCtrl,
-          maxLength: 50,
-          decoration: InputDecoration(
-            filled: true,
-            fillColor: paper,
-            counterText: '',
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(14),
-              borderSide: BorderSide.none,
-            ),
-            labelText: 'Focus role / headline',
-            hintText: 'e.g. Computer Science · Building Still',
-          ),
-        ),
-        const SizedBox(height: 14),
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Daily focus target',
-                style: TextStyle(
-                  color: muted,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            Text(
-              brief(Duration(minutes: _goalMins)),
-              style: const TextStyle(
-                fontFamily: displayFont,
-                fontSize: 16,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
-        Slider(
-          value: _goalMins.toDouble().clamp(30, 480),
-          min: 30,
-          max: 480,
-          divisions: 30,
-          onChanged: (v) => setState(() => _goalMins = (v / 15).round() * 15),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          'Profile accent',
-          style: TextStyle(
-            color: muted,
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            for (final hex in _swatches) ...[
-              GestureDetector(
-                onTap: () => setState(() => _color = hex),
-                child: Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: Color(hex),
-                    shape: BoxShape.circle,
-                    border: _color == hex
-                        ? Border.all(color: ink, width: 3)
-                        : null,
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        22,
+        22,
+        22,
+        24 + MediaQuery.paddingOf(context).bottom,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Edit profile',
+                  style: TextStyle(
+                    fontFamily: displayFont,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),
-              const SizedBox(width: 10),
+              IconButton(
+                tooltip: 'Close',
+                onPressed: () => Navigator.pop(context),
+                icon: const Icon(Icons.close_rounded),
+              ),
             ],
-          ],
-        ),
-        const SizedBox(height: 18),
-        FilledButton(
-          onPressed: () => Navigator.pop(
-            context,
-            UserProfileData(
-              displayName: _nameCtrl.text.trim(),
-              roleTitle: _roleCtrl.text.trim(),
-              dailyGoalMinutes: _goalMins,
-              avatarColor: _color,
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _nameCtrl,
+            maxLength: 40,
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: paper,
+              counterText: '',
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+              labelText: 'Your name',
+              hintText: 'e.g. Koushik',
             ),
           ),
-          child: const Text('Save profile'),
-        ),
-      ],
+          const SizedBox(height: 10),
+          TextField(
+            controller: _roleCtrl,
+            maxLength: 50,
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: paper,
+              counterText: '',
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+              labelText: 'Focus role / headline',
+              hintText: 'e.g. Computer Science · Building Still',
+            ),
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Daily focus target',
+                  style: TextStyle(
+                    color: muted,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Text(
+                brief(Duration(minutes: _goalMins)),
+                style: const TextStyle(
+                  fontFamily: displayFont,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          Slider(
+            value: _goalMins.toDouble().clamp(30, 480),
+            min: 30,
+            max: 480,
+            divisions: 30,
+            onChanged: (v) => setState(() => _goalMins = (v / 15).round() * 15),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Profile accent',
+            style: TextStyle(
+              color: muted,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (final hex in _swatches) ...[
+                GestureDetector(
+                  onTap: () => setState(() => _color = hex),
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: Color(hex),
+                      shape: BoxShape.circle,
+                      border: _color == hex
+                          ? Border.all(color: ink, width: 3)
+                          : null,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
+            ],
+          ),
+          const SizedBox(height: 18),
+          FilledButton(
+            onPressed: () => Navigator.pop(
+              context,
+              UserProfileData(
+                displayName: _nameCtrl.text.trim(),
+                roleTitle: _roleCtrl.text.trim(),
+                dailyGoalMinutes: _goalMins,
+                avatarColor: _color,
+              ),
+            ),
+            child: const Text('Save profile'),
+          ),
+        ],
+      ),
     ),
   );
 }

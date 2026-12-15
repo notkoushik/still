@@ -91,179 +91,182 @@ class _TopicEditorSheetState extends State<TopicEditorSheet> {
   Widget build(BuildContext context) {
     final valid = _name.text.trim().isNotEmpty;
     const goalPresets = [0, 120, 240, 360, 600, 900];
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        22,
-        22,
-        22,
-        24 +
-            MediaQuery.viewInsetsOf(context).bottom +
-            MediaQuery.paddingOf(context).bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  widget.topic == null ? 'New topic' : 'Edit topic',
-                  style: const TextStyle(
-                    fontFamily: displayFont,
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              if (widget.topic != null)
-                IconButton(
-                  tooltip: 'Delete topic',
-                  onPressed: _confirmDelete,
-                  icon: const Icon(Icons.delete_outline_rounded),
-                ),
-              IconButton(
-                tooltip: 'Close',
-                onPressed: () => Navigator.pop(context),
-                icon: const Icon(Icons.close_rounded),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-          Switcher(const ['Study', 'Work'], kind.index, (i) {
-            setState(() => kind = Kind.values[i]);
-          }),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _name,
-            autofocus: widget.topic == null,
-            maxLength: 40,
-            textCapitalization: TextCapitalization.words,
-            onChanged: (_) => setState(() {}),
-            decoration: InputDecoration(
-              labelText: 'Topic or project name',
-              hintText: kind == Kind.study
-                  ? 'e.g. DSA, System Design, Calculus'
-                  : 'e.g. Backend API, Portfolio, Freelance',
-            ),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Color',
-            style: TextStyle(
-              color: muted,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            children: [
-              for (final swatch in topicSwatches)
-                GestureDetector(
-                  onTap: () => setState(() => colorValue = swatch),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: Color(swatch),
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: colorValue == swatch ? ink : Colors.white,
-                        width: colorValue == swatch ? 3 : 2,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Color(swatch).withValues(alpha: .35),
-                          blurRadius: 8,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          22,
+          22,
+          22,
+          24 + MediaQuery.paddingOf(context).bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    widget.topic == null ? 'New topic' : 'Edit topic',
+                    style: const TextStyle(
+                      fontFamily: displayFont,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                 ),
-            ],
-          ),
-          const SizedBox(height: 20),
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Weekly goal',
-                  style: TextStyle(
-                    color: muted,
+                if (widget.topic != null)
+                  IconButton(
+                    tooltip: 'Delete topic',
+                    onPressed: _confirmDelete,
+                    icon: const Icon(Icons.delete_outline_rounded),
+                  ),
+                IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close_rounded),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Switcher(const ['Study', 'Work'], kind.index, (i) {
+              setState(() => kind = Kind.values[i]);
+            }),
+            const SizedBox(height: 16),
+            TextField(
+              controller: _name,
+              autofocus: widget.topic == null,
+              maxLength: 40,
+              textCapitalization: TextCapitalization.words,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                labelText: 'Topic or project name',
+                hintText: kind == Kind.study
+                    ? 'e.g. DSA, System Design, Calculus'
+                    : 'e.g. Backend API, Portfolio, Freelance',
+              ),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Color',
+              style: TextStyle(
+                color: muted,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                for (final swatch in topicSwatches)
+                  GestureDetector(
+                    onTap: () => setState(() => colorValue = swatch),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: Color(swatch),
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: colorValue == swatch ? ink : Colors.white,
+                          width: colorValue == swatch ? 3 : 2,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Color(swatch).withValues(alpha: .35),
+                            blurRadius: 8,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Weekly goal',
+                    style: TextStyle(
+                      color: muted,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                Text(
+                  goalMinutes == 0
+                      ? 'No goal'
+                      : '${brief(Duration(minutes: goalMinutes))} / wk',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
                     fontSize: 13,
-                    fontWeight: FontWeight.w600,
                   ),
                 ),
-              ),
-              Text(
-                goalMinutes == 0
-                    ? 'No goal'
-                    : '${brief(Duration(minutes: goalMinutes))} / wk',
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final preset in goalPresets)
-                ChoiceChip(
-                  label: Text(preset == 0 ? 'None' : '${preset ~/ 60}h'),
-                  selected: goalMinutes == preset,
-                  onSelected: (_) => setState(() => goalMinutes = preset),
-                ),
-              ActionChip(
-                label: const Text('+1h'),
-                onPressed: () => setState(
-                  () => goalMinutes = (goalMinutes + 60).clamp(0, 4200),
-                ),
-              ),
-              if (goalMinutes >= 60)
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final preset in goalPresets)
+                  ChoiceChip(
+                    label: Text(preset == 0 ? 'None' : '${preset ~/ 60}h'),
+                    selected: goalMinutes == preset,
+                    onSelected: (_) => setState(() => goalMinutes = preset),
+                  ),
                 ActionChip(
-                  label: const Text('-1h'),
+                  label: const Text('+1h'),
                   onPressed: () => setState(
-                    () => goalMinutes = (goalMinutes - 60).clamp(0, 4200),
+                    () => goalMinutes = (goalMinutes + 60).clamp(0, 4200),
                   ),
                 ),
-            ],
-          ),
-          if (widget.topic != null) ...[
-            const SizedBox(height: 12),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Archive topic'),
-              subtitle: const Text(
-                'Hide from quick pickers while keeping stats',
+                if (goalMinutes >= 60)
+                  ActionChip(
+                    label: const Text('-1h'),
+                    onPressed: () => setState(
+                      () => goalMinutes = (goalMinutes - 60).clamp(0, 4200),
+                    ),
+                  ),
+              ],
+            ),
+            if (widget.topic != null) ...[
+              const SizedBox(height: 12),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Archive topic'),
+                subtitle: const Text(
+                  'Hide from quick pickers while keeping stats',
+                ),
+                value: archived,
+                onChanged: (v) => setState(() => archived = v),
               ),
-              value: archived,
-              onChanged: (v) => setState(() => archived = v),
+            ],
+            const SizedBox(height: 18),
+            FilledButton(
+              onPressed: !valid
+                  ? null
+                  : () => Navigator.pop(context, <String, dynamic>{
+                      if (widget.topic != null) 'id': widget.topic!.id,
+                      'name': _name.text.trim(),
+                      'kind': kind.name,
+                      'color': colorValue,
+                      'goalMinutes': goalMinutes,
+                      'archived': archived,
+                    }),
+              child: Text(
+                widget.topic == null ? 'Create topic' : 'Save changes',
+              ),
             ),
           ],
-          const SizedBox(height: 18),
-          FilledButton(
-            onPressed: !valid
-                ? null
-                : () => Navigator.pop(context, <String, dynamic>{
-                    if (widget.topic != null) 'id': widget.topic!.id,
-                    'name': _name.text.trim(),
-                    'kind': kind.name,
-                    'color': colorValue,
-                    'goalMinutes': goalMinutes,
-                    'archived': archived,
-                  }),
-            child: Text(widget.topic == null ? 'Create topic' : 'Save changes'),
-          ),
-        ],
+        ),
       ),
     );
   }
