@@ -5,6 +5,7 @@ import 'core/models/session.dart';
 import 'core/theme/design.dart';
 import 'features/history/history_view.dart';
 import 'features/history/session_editor.dart';
+import 'features/profile/profile_page.dart';
 import 'features/screentime/screen_time_view.dart';
 import 'features/timer/focus_sounds_sheet.dart';
 import 'features/timer/timer_sheets.dart';
@@ -221,7 +222,13 @@ class _DashboardState extends ConsumerState<Dashboard>
         lastBackupAt: s.lastBackupAt,
         now: s.now,
         cloudUserEmail: s.cloudUserEmail,
+        profile: s.profile,
+        permissions: s.permissions,
+        onOpenProfile: _openProfilePage,
         onOpenCloudSync: _openCloudSyncSheet,
+        onGrantUsageAccess: ctrl.openUsageSettings,
+        onGrantNotifications: () => ctrl.sync('requestNotificationPermission'),
+        onGrantExactAlarms: ctrl.openExactAlarmSettings,
         onChangeStudyDayHour: ctrl.setStudyDayHour,
         onChangeForgottenMinutes: ctrl.setForgottenThreshold,
         onChangeHideWidgetNotes: ctrl.setHideWidgetNotes,
@@ -239,6 +246,12 @@ class _DashboardState extends ConsumerState<Dashboard>
       useSafeArea: true,
       builder: (_) => const CloudSyncSheet(),
     );
+  }
+
+  void _openProfilePage() {
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const ProfilePage()));
   }
 
   void _openFocusSoundsSheet() {
@@ -331,33 +344,40 @@ class _DashboardState extends ConsumerState<Dashboard>
                         ),
                       ),
                       GlassPressable(
-                        onTap: !state.loaded ? null : _openFocusSoundsSheet,
+                        onTap: !state.loaded ? null : _openProfilePage,
                         child: Glass(
                           radius: 24,
                           child: SizedBox(
-                            width: 46,
-                            height: 46,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: state.audio.isPlaying
-                                    ? blue.withValues(alpha: 0.12)
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(24),
-                              ),
+                            width: 42,
+                            height: 42,
+                            child: Center(
                               child: Stack(
-                                alignment: Alignment.center,
+                                clipBehavior: Clip.none,
                                 children: [
-                                  Icon(
-                                    state.audio.isPlaying
-                                        ? Icons.graphic_eq_rounded
-                                        : Icons.headphones_rounded,
-                                    size: 21,
-                                    color: state.audio.isPlaying ? blue : ink,
-                                  ),
-                                  if (state.audio.isPlaying)
+                                  state.profile.displayName.trim().isNotEmpty ||
+                                          state.cloudUserEmail != null
+                                      ? Text(
+                                          state.profile.initials(
+                                            state.cloudUserEmail,
+                                          ),
+                                          style: TextStyle(
+                                            fontFamily: displayFont,
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(
+                                              state.profile.avatarColor,
+                                            ),
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.person_outline_rounded,
+                                          size: 20,
+                                          color: ink,
+                                        ),
+                                  if (state.cloudUserEmail != null)
                                     Positioned(
-                                      top: 9,
-                                      right: 9,
+                                      right: -4,
+                                      top: -3,
                                       child: Container(
                                         width: 7,
                                         height: 7,
@@ -373,7 +393,51 @@ class _DashboardState extends ConsumerState<Dashboard>
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
+                      GlassPressable(
+                        onTap: !state.loaded ? null : _openFocusSoundsSheet,
+                        child: Glass(
+                          radius: 24,
+                          child: SizedBox(
+                            width: 42,
+                            height: 42,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: state.audio.isPlaying
+                                    ? blue.withValues(alpha: 0.12)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(24),
+                              ),
+                              child: Stack(
+                                alignment: Alignment.center,
+                                children: [
+                                  Icon(
+                                    state.audio.isPlaying
+                                        ? Icons.graphic_eq_rounded
+                                        : Icons.headphones_rounded,
+                                    size: 20,
+                                    color: state.audio.isPlaying ? blue : ink,
+                                  ),
+                                  if (state.audio.isPlaying)
+                                    Positioned(
+                                      top: 8,
+                                      right: 8,
+                                      child: Container(
+                                        width: 7,
+                                        height: 7,
+                                        decoration: const BoxDecoration(
+                                          color: emerald,
+                                          shape: BoxShape.circle,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
                       GlassPressable(
                         onTap: !state.loaded || state.busy
                             ? null
@@ -381,17 +445,17 @@ class _DashboardState extends ConsumerState<Dashboard>
                         child: const Glass(
                           radius: 24,
                           child: SizedBox(
-                            width: 46,
-                            height: 46,
+                            width: 42,
+                            height: 42,
                             child: Icon(
                               Icons.tune_rounded,
-                              size: 21,
+                              size: 20,
                               color: ink,
                             ),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: 6),
                       IconButton.filled(
                         tooltip: state.tab == 2
                             ? 'New topic'
@@ -415,7 +479,7 @@ class _DashboardState extends ConsumerState<Dashboard>
                               : Icons.add_rounded,
                         ),
                         style: IconButton.styleFrom(
-                          minimumSize: const Size.square(46),
+                          minimumSize: const Size.square(42),
                         ),
                       ),
                     ],

@@ -3,10 +3,59 @@ import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' hide Session;
 import '../models/session.dart';
 
+class UserProfileData {
+  const UserProfileData({
+    this.displayName = '',
+    this.roleTitle = '',
+    this.dailyGoalMinutes = 120,
+    this.avatarColor = 0xFF2C7BE5,
+  });
+
+  final String displayName;
+  final String roleTitle;
+  final int dailyGoalMinutes;
+  final int avatarColor;
+
+  String initials([String? email]) {
+    final source = displayName.trim().isNotEmpty
+        ? displayName.trim()
+        : (email?.split('@').first ?? 'S');
+    final parts = source
+        .split(RegExp(r'[\s._-]+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return 'S';
+    if (parts.length == 1) return parts.first.substring(0, 1).toUpperCase();
+    return (parts[0].substring(0, 1) + parts[1].substring(0, 1)).toUpperCase();
+  }
+
+  factory UserProfileData.fromCloud(Map<String, dynamic> row) =>
+      UserProfileData(
+        displayName: (row['display_name'] as String?) ?? '',
+        roleTitle: (row['role_title'] as String?) ?? '',
+        dailyGoalMinutes: ((row['daily_goal_minutes'] as num?)?.toInt() ?? 120)
+            .clamp(15, 720),
+        avatarColor: (row['avatar_color'] as num?)?.toInt() ?? 0xFF2C7BE5,
+      );
+}
+
+class CloudSyncResult {
+  const CloudSyncResult({
+    required this.mergeJson,
+    required this.userId,
+    this.remoteProfile,
+  });
+
+  final String mergeJson;
+  final String userId;
+  final UserProfileData? remoteProfile;
+}
+
 class CloudSyncService {
   CloudSyncService._();
   static final CloudSyncService instance = CloudSyncService._();
 
+  static const defaultProjectUrl = 'https://cctxwodupxnibaymwrid.supabase.co';
   static const compiledUrl = String.fromEnvironment('SUPABASE_URL');
   static const compiledKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
   static const redirectUrl = 'io.supabase.stilltime://login-callback';
@@ -19,8 +68,11 @@ class CloudSyncService {
   bool get hasCompiledConfig =>
       compiledUrl.trim().isNotEmpty && compiledKey.trim().isNotEmpty;
 
-  String resolveUrl(String storedUrl) =>
-      storedUrl.trim().isNotEmpty ? storedUrl.trim() : compiledUrl.trim();
+  String resolveUrl(String storedUrl) {
+    if (storedUrl.trim().isNotEmpty) return storedUrl.trim();
+    if (compiledUrl.trim().isNotEmpty) return compiledUrl.trim();
+    return defaultProjectUrl;
+  }
 
   String resolveKey(String storedKey) =>
       storedKey.trim().isNotEmpty ? storedKey.trim() : compiledKey.trim();
@@ -97,17 +149,39 @@ class CloudSyncService {
     await Supabase.instance.client.auth.signOut();
   }
 
-  Future<String> pushAndFetchMergeJson({
+  Future<void> saveRemoteProfile(UserProfileData profile) async {
+    if (!_initialized) return;
+    final client = Supabase.instance.client;
+    final user = client.auth.currentUser;
+    if (user == null) return;
+    await client.from('still_profiles').upsert({
+      'user_id': user.id,
+      'display_name': profile.displayName.trim(),
+      'role_title': profile.roleTitle.trim(),
+      'daily_goal_minutes': profile.dailyGoalMinutes.clamp(15, 720),
+      'avatar_color': profile.avatarColor,
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
+    }, onConflict: 'user_id');
+  }
+
+  Future<CloudSyncResult> pushAndFetchMergeJson({
     required List<Topic> topics,
     required List<Session> sessions,
     required List<ScreenDay> screenDays,
     required bool syncScreenTime,
+    UserProfileData? localProfile,
   }) async {
     if (!_initialized) throw StateError('Supabase is not initialized.');
     final client = Supabase.instance.client;
     final user = client.auth.currentUser;
     if (user == null) {
       throw StateError('Sign in to sync with Supabase.');
+    }
+
+    if (localProfile != null &&
+        (localProfile.displayName.trim().isNotEmpty ||
+            localProfile.roleTitle.trim().isNotEmpty)) {
+      await saveRemoteProfile(localProfile);
     }
 
     final topicRows = encodeTopicsRows(topics, userId: user.id);
@@ -138,6 +212,12 @@ class CloudSyncService {
       }
     }
 
+    final profileRow = await client
+        .from('still_profiles')
+        .select()
+        .eq('user_id', user.id)
+        .maybeSingle();
+
     final remoteTopics = List<Map<String, dynamic>>.from(
       await client.from('still_topics').select().eq('user_id', user.id),
     );
@@ -158,10 +238,17 @@ class CloudSyncService {
           )
         : const <Map<String, dynamic>>[];
 
-    return buildMergeJsonFromCloudRows(
+    final json = buildMergeJsonFromCloudRows(
       topics: remoteTopics,
       sessions: remoteSessions,
       screenDays: remoteDays,
+    );
+    return CloudSyncResult(
+      mergeJson: json,
+      userId: user.id,
+      remoteProfile: profileRow == null
+          ? null
+          : UserProfileData.fromCloud(Map<String, dynamic>.from(profileRow)),
     );
   }
 

@@ -2,6 +2,8 @@ package dev.onehour.stilltime
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlarmManager
+import android.app.NotificationManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -12,6 +14,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -308,13 +311,21 @@ internal object Logbook {
         }
     }
 
-    fun mergeCloudJson(context: Context, jsonRaw: String, result: MethodChannel.Result) {
+    fun mergeCloudJson(
+        context: Context,
+        jsonRaw: String,
+        cloudUserId: String,
+        result: MethodChannel.Result
+    ) {
         val app = context.applicationContext
         executor.execute {
             try {
                 val s = db(app)
                 val summary = s.importJson(jsonRaw)
                 s.saveSetting("last_cloud_sync_at", System.currentTimeMillis().toString())
+                if (cloudUserId.isNotEmpty()) {
+                    s.saveSetting("last_cloud_user_id", cloudUserId)
+                }
                 val rows = s.rows()
                 val live = rows.firstOrNull { it["end"] == null }
                 val snapshot = s.snapshot(app, rows, live)
@@ -331,6 +342,26 @@ internal object Logbook {
                 }
             } catch (e: Exception) {
                 ui.post { result.error("cloud_sync", e.message ?: "Could not merge cloud data.", null) }
+            }
+        }
+    }
+
+    fun resetLocalUserData(
+        context: Context,
+        includeScreen: Boolean,
+        result: MethodChannel.Result
+    ) {
+        val app = context.applicationContext
+        executor.execute {
+            try {
+                val s = db(app)
+                s.clearUserData(includeScreen)
+                val rows = s.rows()
+                val snapshot = s.snapshot(app, rows, null)
+                refreshSurface(app, s, rows, null)
+                ui.post { result.success(snapshot) }
+            } catch (e: Exception) {
+                ui.post { result.error("reset", e.message ?: "Could not clear local data.", null) }
             }
         }
     }
@@ -361,7 +392,13 @@ class MainActivity : FlutterActivity() {
                 "mergeCloudJson" -> {
                     val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
                     val jsonRaw = args["json"] as? String ?: "{}"
-                    Logbook.mergeCloudJson(this, jsonRaw, result)
+                    val cloudUserId = args["cloudUserId"] as? String ?: ""
+                    Logbook.mergeCloudJson(this, jsonRaw, cloudUserId, result)
+                }
+                "resetLocalUserData" -> {
+                    val args = call.arguments as? Map<*, *> ?: emptyMap<String, Any>()
+                    val includeScreen = args["includeScreen"] == true
+                    Logbook.resetLocalUserData(this, includeScreen, result)
                 }
                 "openUsageSettings" -> {
                     ScreenTime.openUsageSettings(this)
@@ -369,6 +406,14 @@ class MainActivity : FlutterActivity() {
                 }
                 "requestNotificationPermission" -> {
                     requestNotificationsIfNeeded()
+                    result.success(true)
+                }
+                "openNotificationSettings" -> {
+                    openAppNotificationSettings()
+                    result.success(true)
+                }
+                "openExactAlarmSettings" -> {
+                    openExactAlarmSettings()
                     result.success(true)
                 }
                 "screenAppsForRange" -> {
@@ -412,9 +457,36 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun requestNotificationsIfNeeded() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            openAppNotificationSettings()
+            return
+        }
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_NOTIF_PERM)
+        } else {
+            openAppNotificationSettings()
+        }
+    }
+
+    private fun openAppNotificationSettings() {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        } else {
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))
+        }
+        startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun openExactAlarmSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val intent = Intent(
+                Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                Uri.fromParts("package", packageName, null)
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { startActivity(intent) }.onFailure { openAppNotificationSettings() }
+        } else {
+            openAppNotificationSettings()
         }
     }
 
@@ -824,10 +896,17 @@ private class Store(ctx: Context) : SQLiteOpenHelper(ctx, "still.db", null, 6) {
         } else {
             null
         }
+        val notificationsGranted = hasNotificationsPermission(context)
+        val exactAlarmsGranted = hasExactAlarmPermission(context)
         return mapOf(
             "sessions" to rows,
             "topics" to topics(),
             "hasUsagePermission" to ScreenTime.hasPermission(context),
+            "permissions" to mapOf(
+                "usageAccess" to ScreenTime.hasPermission(context),
+                "notifications" to notificationsGranted,
+                "exactAlarms" to exactAlarmsGranted
+            ),
             "screenDays" to screenDays(),
             "todayApps" to aggregatedApps(todayKey, todayKey),
             "suggestedTrimAt" to suggestedTrimAt,
@@ -840,9 +919,58 @@ private class Store(ctx: Context) : SQLiteOpenHelper(ctx, "still.db", null, 6) {
                 "cloudUrl" to (settings["supabase_url"] ?: ""),
                 "cloudKey" to (settings["supabase_key"] ?: ""),
                 "cloudSyncScreen" to (settings["cloud_sync_screen"] != "0"),
-                "lastCloudSyncAt" to settings["last_cloud_sync_at"]?.toLongOrNull()
+                "lastCloudSyncAt" to settings["last_cloud_sync_at"]?.toLongOrNull(),
+                "lastCloudUserId" to (settings["last_cloud_user_id"] ?: ""),
+                "profileName" to (settings["profile_name"] ?: ""),
+                "profileRole" to (settings["profile_role"] ?: ""),
+                "dailyGoalMinutes" to (settings["daily_goal_minutes"]?.toIntOrNull() ?: 120),
+                "avatarColor" to (settings["avatar_color"]?.toLongOrNull() ?: 0xFF2C7BE5L)
             )
         )
+    }
+
+    private fun hasNotificationsPermission(context: Context): Boolean {
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!nm.areNotificationsEnabled()) return false
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    private fun hasExactAlarmPermission(context: Context): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            am.canScheduleExactAlarms()
+        } else {
+            true
+        }
+    }
+
+    fun clearUserData(includeScreen: Boolean) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("session_segments", null, null)
+            db.delete("sessions", null, null)
+            db.delete("topics", null, null)
+            if (includeScreen) {
+                db.delete("daily_app_usage", null, null)
+                db.delete("daily_screen_time", null, null)
+            }
+            db.delete("kv_settings", "key IN (?, ?, ?, ?, ?, ?)", arrayOf(
+                "last_cloud_sync_at",
+                "last_cloud_user_id",
+                "profile_name",
+                "profile_role",
+                "daily_goal_minutes",
+                "avatar_color"
+            ))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     private fun segmentsBySession(): Map<Long, List<Map<String, Any?>>> {

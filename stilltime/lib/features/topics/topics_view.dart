@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../../core/data/cloud_sync.dart';
+import '../../core/data/still_controller.dart';
 import '../../core/models/session.dart';
 import '../../core/theme/design.dart';
 
@@ -784,7 +786,13 @@ class BackupSheet extends StatefulWidget {
     required this.lastBackupAt,
     required this.now,
     this.cloudUserEmail,
+    this.profile = const UserProfileData(),
+    this.permissions = const DevicePermissions(),
+    this.onOpenProfile,
     this.onOpenCloudSync,
+    this.onGrantUsageAccess,
+    this.onGrantNotifications,
+    this.onGrantExactAlarms,
     required this.onChangeStudyDayHour,
     required this.onChangeForgottenMinutes,
     required this.onChangeHideWidgetNotes,
@@ -803,7 +811,13 @@ class BackupSheet extends StatefulWidget {
   final DateTime? lastBackupAt;
   final DateTime now;
   final String? cloudUserEmail;
+  final UserProfileData profile;
+  final DevicePermissions permissions;
+  final VoidCallback? onOpenProfile;
   final VoidCallback? onOpenCloudSync;
+  final VoidCallback? onGrantUsageAccess;
+  final VoidCallback? onGrantNotifications;
+  final VoidCallback? onGrantExactAlarms;
   final ValueChanged<int> onChangeStudyDayHour;
   final ValueChanged<int> onChangeForgottenMinutes;
   final ValueChanged<bool> onChangeHideWidgetNotes;
@@ -866,6 +880,99 @@ class _BackupSheetState extends State<BackupSheet> {
                 icon: const Icon(Icons.close_rounded),
               ),
             ],
+          ),
+          if (widget.onOpenProfile != null) ...[
+            const SizedBox(height: 12),
+            Material(
+              color: paper,
+              borderRadius: BorderRadius.circular(20),
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                onTap: () {
+                  Navigator.pop(context);
+                  widget.onOpenProfile!();
+                },
+                leading: CircleAvatar(
+                  backgroundColor: Color(
+                    widget.profile.avatarColor,
+                  ).withValues(alpha: .16),
+                  child: Text(
+                    widget.profile.initials(widget.cloudUserEmail),
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: Color(widget.profile.avatarColor),
+                    ),
+                  ),
+                ),
+                title: Text(
+                  widget.profile.displayName.trim().isNotEmpty
+                      ? widget.profile.displayName.trim()
+                      : (widget.cloudUserEmail ?? 'Profile & Multi-User'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  widget.cloudUserEmail != null
+                      ? '${widget.cloudUserEmail} · Manage account & goal'
+                      : 'Personalize name, daily goal & Supabase sync',
+                  style: const TextStyle(fontSize: 12.5, color: muted),
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded, color: muted),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          Material(
+            color: paper,
+            borderRadius: BorderRadius.circular(20),
+            clipBehavior: Clip.antiAlias,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Permissions',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13.5,
+                          ),
+                        ),
+                      ),
+                      Text(
+                        '${widget.permissions.grantedCount}/3 active',
+                        style: const TextStyle(
+                          color: muted,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  _PermissionTile(
+                    icon: Icons.smartphone_rounded,
+                    label: 'Phone screen time (Usage access)',
+                    granted: widget.permissions.usageAccess,
+                    onTap: widget.onGrantUsageAccess,
+                  ),
+                  _PermissionTile(
+                    icon: Icons.notifications_active_outlined,
+                    label: 'Timer & break notifications',
+                    granted: widget.permissions.notifications,
+                    onTap: widget.onGrantNotifications,
+                  ),
+                  _PermissionTile(
+                    icon: Icons.alarm_rounded,
+                    label: 'Exact countdown alarms',
+                    granted: widget.permissions.exactAlarms,
+                    onTap: widget.onGrantExactAlarms,
+                  ),
+                ],
+              ),
+            ),
           ),
           const SizedBox(height: 6),
           Text(
@@ -1061,6 +1168,59 @@ class _ActionTile extends StatelessWidget {
       subtitle: Text(subtitle, style: const TextStyle(fontSize: 12.5)),
       trailing: const Icon(Icons.chevron_right_rounded),
       onTap: onTap,
+    ),
+  );
+}
+
+class _PermissionTile extends StatelessWidget {
+  const _PermissionTile({
+    required this.icon,
+    required this.label,
+    required this.granted,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool granted;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    borderRadius: BorderRadius.circular(12),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: granted ? emerald : coral),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              label,
+              style: const TextStyle(
+                fontSize: 13.5,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+            decoration: BoxDecoration(
+              color: (granted ? emerald : coral).withValues(alpha: .12),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              granted ? 'Allowed' : 'Allow',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: granted ? emerald : coral,
+              ),
+            ),
+          ),
+        ],
+      ),
     ),
   );
 }

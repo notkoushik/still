@@ -817,4 +817,81 @@ void main() {
 
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'opens Profile page, edits name, and displays Permissions in Settings',
+    (tester) async {
+      const channel = MethodChannel('still/log');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var profileName = '';
+      var profileRole = '';
+
+      Map<String, dynamic> state() => {
+        'sessions': const [],
+        'topics': const [],
+        'hasUsagePermission': false,
+        'permissions': {
+          'usageAccess': false,
+          'notifications': true,
+          'exactAlarms': false,
+        },
+        'screenDays': const [],
+        'todayApps': const [],
+        'settings': {
+          'profileName': profileName,
+          'profileRole': profileRole,
+          'dailyGoalMinutes': 120,
+        },
+      };
+
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        final args = (call.arguments as Map?) ?? {};
+        if (call.method == 'setSetting') {
+          if (args['key'] == 'profile_name') {
+            profileName = args['value'] as String;
+          } else if (args['key'] == 'profile_role') {
+            profileRole = args['value'] as String;
+          }
+        }
+        return state();
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+      await tester.pumpWidget(const StillApp());
+      await tester.pumpAndSettle();
+
+      // Check Settings Permissions card
+      await tester.tap(find.byIcon(Icons.tune_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text('Permissions'), findsOneWidget);
+      expect(find.text('1/3 active'), findsOneWidget);
+      expect(find.text('Phone screen time (Usage access)'), findsOneWidget);
+
+      // Tap Profile shortcut inside Settings -> opens ProfilePage
+      await tester.tap(find.text('Profile & Multi-User'));
+      await tester.pumpAndSettle();
+      expect(find.text('Profile'), findsOneWidget);
+      expect(find.text('Multi-user & Supabase Sync'), findsOneWidget);
+      expect(
+        find.text('https://cctxwodupxnibaymwrid.supabase.co'),
+        findsWidgets,
+      );
+
+      await tester.tap(find.text('Edit'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Your name'),
+        'Koushik',
+      );
+      await tester.ensureVisible(find.text('Save profile'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save profile'));
+      await tester.pumpAndSettle();
+
+      expect(profileName, 'Koushik');
+      expect(find.text('Koushik'), findsWidgets);
+
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 }

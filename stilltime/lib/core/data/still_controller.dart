@@ -78,6 +78,33 @@ const focusAudioTracks = [
   ),
 ];
 
+class DevicePermissions {
+  const DevicePermissions({
+    this.usageAccess = false,
+    this.notifications = true,
+    this.exactAlarms = true,
+  });
+
+  final bool usageAccess;
+  final bool notifications;
+  final bool exactAlarms;
+
+  int get grantedCount =>
+      (usageAccess ? 1 : 0) + (notifications ? 1 : 0) + (exactAlarms ? 1 : 0);
+
+  factory DevicePermissions.decode(
+    Map<dynamic, dynamic>? raw,
+    bool fallbackUsage,
+  ) {
+    if (raw == null) return DevicePermissions(usageAccess: fallbackUsage);
+    return DevicePermissions(
+      usageAccess: raw['usageAccess'] == true,
+      notifications: raw['notifications'] != false,
+      exactAlarms: raw['exactAlarms'] != false,
+    );
+  }
+}
+
 class FocusAudioState {
   const FocusAudioState({
     this.trackId = 'soul_pad',
@@ -146,10 +173,13 @@ class StillState {
     this.loaded = false,
     required this.now,
     this.audio = const FocusAudioState(),
+    this.permissions = const DevicePermissions(),
+    this.profile = const UserProfileData(),
     this.cloudUrl = '',
     this.cloudKey = '',
     this.cloudSyncScreen = true,
     this.lastCloudSyncAt,
+    this.lastCloudUserId = '',
     this.cloudUserEmail,
     this.cloudBusy = false,
     this.notice,
@@ -187,10 +217,13 @@ class StillState {
   final bool loaded;
   final DateTime now;
   final FocusAudioState audio;
+  final DevicePermissions permissions;
+  final UserProfileData profile;
   final String cloudUrl;
   final String cloudKey;
   final bool cloudSyncScreen;
   final DateTime? lastCloudSyncAt;
+  final String lastCloudUserId;
   final String? cloudUserEmail;
   final bool cloudBusy;
   final String? notice;
@@ -280,10 +313,13 @@ class StillState {
     bool? loaded,
     DateTime? now,
     FocusAudioState? audio,
+    DevicePermissions? permissions,
+    UserProfileData? profile,
     String? cloudUrl,
     String? cloudKey,
     bool? cloudSyncScreen,
     Object? lastCloudSyncAt = _sentinel,
+    String? lastCloudUserId,
     Object? cloudUserEmail = _sentinel,
     bool? cloudBusy,
     Object? notice = _sentinel,
@@ -334,12 +370,15 @@ class StillState {
     loaded: loaded ?? this.loaded,
     now: now ?? this.now,
     audio: audio ?? this.audio,
+    permissions: permissions ?? this.permissions,
+    profile: profile ?? this.profile,
     cloudUrl: cloudUrl ?? this.cloudUrl,
     cloudKey: cloudKey ?? this.cloudKey,
     cloudSyncScreen: cloudSyncScreen ?? this.cloudSyncScreen,
     lastCloudSyncAt: identical(lastCloudSyncAt, _sentinel)
         ? this.lastCloudSyncAt
         : lastCloudSyncAt as DateTime?,
+    lastCloudUserId: lastCloudUserId ?? this.lastCloudUserId,
     cloudUserEmail: identical(cloudUserEmail, _sentinel)
         ? this.cloudUserEmail
         : cloudUserEmail as String?,
@@ -533,6 +572,7 @@ class StillController extends Notifier<StillState> {
     final List<dynamic> rawScreenDays;
     final List<dynamic> rawTodayApps;
     final bool permission;
+    final Map<dynamic, dynamic>? rawPerms;
     final int? suggestedTrimMs;
     final Map<dynamic, dynamic>? settings;
     final Map<dynamic, dynamic>? rawAudio;
@@ -543,6 +583,7 @@ class StillController extends Notifier<StillState> {
       rawScreenDays = (raw['screenDays'] as List?) ?? const [];
       rawTodayApps = (raw['todayApps'] as List?) ?? const [];
       permission = raw['hasUsagePermission'] == true;
+      rawPerms = raw['permissions'] as Map?;
       suggestedTrimMs = (raw['suggestedTrimAt'] as num?)?.toInt();
       settings = raw['settings'] as Map?;
       rawAudio = raw['audio'] as Map?;
@@ -552,6 +593,7 @@ class StillController extends Notifier<StillState> {
       rawScreenDays = const [];
       rawTodayApps = const [];
       permission = false;
+      rawPerms = null;
       suggestedTrimMs = null;
       settings = null;
       rawAudio = null;
@@ -561,6 +603,7 @@ class StillController extends Notifier<StillState> {
       rawScreenDays = const [];
       rawTodayApps = const [];
       permission = false;
+      rawPerms = null;
       suggestedTrimMs = null;
       settings = null;
       rawAudio = null;
@@ -612,6 +655,19 @@ class StillController extends Notifier<StillState> {
     final cloudSyncMs = (settings?['lastCloudSyncAt'] as num?)?.toInt();
     final nextCloudUrl = settings?['cloudUrl'] as String? ?? state.cloudUrl;
     final nextCloudKey = settings?['cloudKey'] as String? ?? state.cloudKey;
+    final nextLastCloudUid =
+        settings?['lastCloudUserId'] as String? ?? state.lastCloudUserId;
+    final nextProfile = UserProfileData(
+      displayName:
+          settings?['profileName'] as String? ?? state.profile.displayName,
+      roleTitle: settings?['profileRole'] as String? ?? state.profile.roleTitle,
+      dailyGoalMinutes:
+          (settings?['dailyGoalMinutes'] as num?)?.toInt() ??
+          state.profile.dailyGoalMinutes,
+      avatarColor:
+          (settings?['avatarColor'] as num?)?.toInt() ??
+          state.profile.avatarColor,
+    );
 
     state = state.copyWith(
       now: DateTime.now(),
@@ -621,6 +677,8 @@ class StillController extends Notifier<StillState> {
       screenDays: updatedScreenDays,
       todayApps: updatedTodayApps,
       hasUsagePermission: permission,
+      permissions: DevicePermissions.decode(rawPerms, permission),
+      profile: nextProfile,
       suggestedTrimAt: suggestedTrimMs == null
           ? null
           : DateTime.fromMillisecondsSinceEpoch(suggestedTrimMs),
@@ -641,6 +699,7 @@ class StillController extends Notifier<StillState> {
       lastCloudSyncAt: cloudSyncMs == null
           ? state.lastCloudSyncAt
           : DateTime.fromMillisecondsSinceEpoch(cloudSyncMs),
+      lastCloudUserId: nextLastCloudUid,
       cloudUserEmail: CloudSyncService.instance.currentUser?.email,
       noteDraft: (prevLive != null && active == null) ? '' : state.noteDraft,
       live: active,
@@ -1110,18 +1169,26 @@ class StillController extends Notifier<StillState> {
     state = state.copyWith(cloudBusy: true);
     try {
       await _ensureCloudReady();
-      final json = await CloudSyncService.instance.pushAndFetchMergeJson(
+      final result = await CloudSyncService.instance.pushAndFetchMergeJson(
         topics: state.topics,
         sessions: state.sessions,
         screenDays: state.screenDays,
         syncScreenTime: state.cloudSyncScreen,
+        localProfile: state.profile,
       );
       final res = await channel.invokeMapMethod<String, dynamic>(
         'mergeCloudJson',
-        {'json': json},
+        {'json': result.mergeJson, 'cloudUserId': result.userId},
       );
       if (res != null && res['state'] != null) {
         _applySnapshot(res['state']);
+      }
+      final rp = result.remoteProfile;
+      if (rp != null &&
+          (state.profile.displayName.isEmpty ||
+              rp.displayName.isNotEmpty ||
+              rp.roleTitle.isNotEmpty)) {
+        await saveProfileLocally(rp, pushRemote: false);
       }
       final imported = res?['importedSessions'] ?? 0;
       state = state.copyWith(
@@ -1140,6 +1207,69 @@ class StillController extends Notifier<StillState> {
         error: e.toString().replaceFirst('Bad state: ', ''),
       );
     }
+  }
+
+  Future<void> saveProfileLocally(
+    UserProfileData next, {
+    bool pushRemote = true,
+  }) async {
+    state = state.copyWith(profile: next);
+    await sync('setSetting', {
+      'key': 'profile_name',
+      'value': next.displayName.trim(),
+    });
+    await sync('setSetting', {
+      'key': 'profile_role',
+      'value': next.roleTitle.trim(),
+    });
+    await sync('setSetting', {
+      'key': 'daily_goal_minutes',
+      'value': '${next.dailyGoalMinutes}',
+    });
+    await sync('setSetting', {
+      'key': 'avatar_color',
+      'value': '${next.avatarColor}',
+    });
+    if (pushRemote && CloudSyncService.instance.currentUser != null) {
+      try {
+        await CloudSyncService.instance.saveRemoteProfile(next);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> switchAccountAndResetLocal({bool includeScreen = false}) async {
+    state = state.copyWith(cloudBusy: true);
+    try {
+      await CloudSyncService.instance.signOut();
+      final raw = await channel.invokeMethod<dynamic>('resetLocalUserData', {
+        'includeScreen': includeScreen,
+      });
+      if (raw != null) _applySnapshot(raw);
+      state = state.copyWith(
+        cloudBusy: false,
+        cloudUserEmail: null,
+        lastCloudUserId: '',
+        lastCloudSyncAt: null,
+        notice: 'Switched account — ready for new user sign in.',
+      );
+    } catch (e) {
+      state = state.copyWith(
+        cloudBusy: false,
+        error: 'Could not switch account.',
+      );
+    }
+  }
+
+  Future<void> openNotificationSettings() async {
+    try {
+      await channel.invokeMethod<dynamic>('openNotificationSettings');
+    } catch (_) {}
+  }
+
+  Future<void> openExactAlarmSettings() async {
+    try {
+      await channel.invokeMethod<dynamic>('openExactAlarmSettings');
+    } catch (_) {}
   }
 
   Future<void> _ensureCloudReady() async {
