@@ -1481,6 +1481,26 @@ private class Store(ctx: Context) : SQLiteOpenHelper(ctx, "still.db", null, 6) {
                         "hide_widget_notes" -> {
                             putSetting(db, key, if (value == "true" || value == "1") "1" else "0")
                         }
+                        "cloud_sync_screen" -> {
+                            putSetting(db, key, if (value == "true" || value == "1") "1" else "0")
+                        }
+                        "daily_goal_minutes" -> {
+                            val m = value.toIntOrNull()?.coerceIn(15, 720) ?: 120
+                            putSetting(db, key, m.toString())
+                        }
+                        "avatar_color" -> {
+                            val c = value.toLongOrNull() ?: 0xFF2C7BE5L
+                            putSetting(db, key, c.toString())
+                        }
+                        "profile_name" -> {
+                            putSetting(db, key, value.trim().take(50))
+                        }
+                        "profile_role" -> {
+                            putSetting(db, key, value.trim().take(60))
+                        }
+                        "supabase_url", "supabase_key" -> {
+                            putSetting(db, key, value.trim())
+                        }
                         else -> error("Unknown setting")
                     }
                 }

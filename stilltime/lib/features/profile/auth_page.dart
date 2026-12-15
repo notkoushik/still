@@ -25,6 +25,7 @@ class _AuthPageState extends ConsumerState<AuthPage> {
   bool _hideConfirm = true;
   int _dailyGoalMinutes = 120;
   String? _inlineError;
+  String? _inlineInfo;
 
   static const _goalOptions = [60, 120, 180, 240];
 
@@ -67,7 +68,10 @@ class _AuthPageState extends ConsumerState<AuthPage> {
 
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
-    setState(() => _inlineError = null);
+    setState(() {
+      _inlineError = null;
+      _inlineInfo = null;
+    });
 
     final email = _emailCtrl.text.trim();
     final pass = _passCtrl.text;
@@ -92,7 +96,7 @@ class _AuthPageState extends ConsumerState<AuthPage> {
         setState(() => _inlineError = 'Passwords do not match.');
         return;
       }
-      final ok = await ref
+      final res = await ref
           .read(stillControllerProvider.notifier)
           .signUpCloudPassword(
             email,
@@ -102,14 +106,21 @@ class _AuthPageState extends ConsumerState<AuthPage> {
             dailyGoalMinutes: _dailyGoalMinutes,
           );
       if (!mounted) return;
-      final next = ref.read(stillControllerProvider);
-      if (!ok) {
+      if (!res.ok) {
         setState(
-          () => _inlineError = next.error ?? 'Could not create your account.',
+          () => _inlineError = res.error ?? 'Could not create your account.',
         );
         return;
       }
-      if (next.cloudUserEmail != null && Navigator.canPop(context)) {
+      if (res.info != null) {
+        setState(() {
+          _createAccount = false;
+          _inlineInfo = res.info;
+        });
+        return;
+      }
+      if (ref.read(stillControllerProvider).cloudUserEmail != null &&
+          Navigator.canPop(context)) {
         Navigator.pop(context, true);
       }
       return;
@@ -119,16 +130,16 @@ class _AuthPageState extends ConsumerState<AuthPage> {
       setState(() => _inlineError = 'Enter your password.');
       return;
     }
-    final ok = await ref
+    final res = await ref
         .read(stillControllerProvider.notifier)
         .signInCloudPassword(email, pass);
     if (!mounted) return;
-    final next = ref.read(stillControllerProvider);
-    if (!ok) {
-      setState(() => _inlineError = next.error ?? 'Invalid email or password.');
+    if (!res.ok) {
+      setState(() => _inlineError = res.error ?? 'Invalid email or password.');
       return;
     }
-    if (next.cloudUserEmail != null && Navigator.canPop(context)) {
+    if (ref.read(stillControllerProvider).cloudUserEmail != null &&
+        Navigator.canPop(context)) {
       Navigator.pop(context, true);
     }
   }
@@ -137,15 +148,24 @@ class _AuthPageState extends ConsumerState<AuthPage> {
     FocusScope.of(context).unfocus();
     final email = _emailCtrl.text.trim();
     if (!email.contains('@') || !email.contains('.')) {
-      setState(() => _inlineError = 'Enter your email address first.');
+      setState(() {
+        _inlineError = 'Enter your email address first.';
+        _inlineInfo = null;
+      });
       return;
     }
-    setState(() => _inlineError = null);
-    await ref.read(stillControllerProvider.notifier).sendCloudMagicLink(email);
+    setState(() {
+      _inlineError = null;
+      _inlineInfo = null;
+    });
+    final res = await ref
+        .read(stillControllerProvider.notifier)
+        .sendCloudMagicLink(email);
     if (!mounted) return;
-    final err = ref.read(stillControllerProvider).error;
-    if (err != null) {
-      setState(() => _inlineError = err);
+    if (!res.ok) {
+      setState(() => _inlineError = res.error ?? 'Could not send link.');
+    } else if (res.info != null) {
+      setState(() => _inlineInfo = res.info);
     }
   }
 
@@ -314,10 +334,47 @@ class _AuthPageState extends ConsumerState<AuthPage> {
                               (i) => setState(() {
                                 _createAccount = i == 1;
                                 _inlineError = null;
+                                _inlineInfo = null;
                               }),
                               height: 42,
                             ),
                             const SizedBox(height: 18),
+                            if (_inlineInfo != null) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: emerald.withValues(alpha: .10),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: emerald.withValues(alpha: .32),
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.mark_email_read_outlined,
+                                      size: 18,
+                                      color: emerald,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        _inlineInfo!,
+                                        style: const TextStyle(
+                                          color: ink,
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                            ],
                             if (_inlineError != null) ...[
                               Container(
                                 padding: const EdgeInsets.symmetric(

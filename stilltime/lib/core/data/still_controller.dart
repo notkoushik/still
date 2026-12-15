@@ -1208,10 +1208,14 @@ class StillController extends Notifier<StillState> {
     });
   }
 
-  Future<bool> signInCloudPassword(String email, String password) async {
+  Future<({bool ok, String? error, String? info})> signInCloudPassword(
+    String email,
+    String password,
+  ) async {
     if (email.trim().isEmpty || password.isEmpty) {
-      state = state.copyWith(error: 'Enter your email and password.');
-      return false;
+      const msg = 'Enter your email and password.';
+      state = state.copyWith(error: msg);
+      return (ok: false, error: msg, info: null);
     }
     state = state.copyWith(cloudBusy: true);
     try {
@@ -1223,20 +1227,18 @@ class StillController extends Notifier<StillState> {
         notice: 'Welcome back to Still.',
       );
       await syncWithSupabase(quiet: true);
-      return true;
+      return (ok: true, error: null, info: null);
     } on AuthException catch (e) {
       state = state.copyWith(cloudBusy: false, error: e.message);
-      return false;
+      return (ok: false, error: e.message, info: null);
     } catch (e) {
-      state = state.copyWith(
-        cloudBusy: false,
-        error: e.toString().replaceFirst('Bad state: ', ''),
-      );
-      return false;
+      final msg = e.toString().replaceFirst('Bad state: ', '');
+      state = state.copyWith(cloudBusy: false, error: msg);
+      return (ok: false, error: msg, info: null);
     }
   }
 
-  Future<bool> signUpCloudPassword(
+  Future<({bool ok, String? error, String? info})> signUpCloudPassword(
     String email,
     String password, {
     String displayName = '',
@@ -1244,14 +1246,18 @@ class StillController extends Notifier<StillState> {
     int? dailyGoalMinutes,
   }) async {
     if (email.trim().isEmpty || password.length < 6) {
-      state = state.copyWith(
-        error: 'Enter a valid email and a password of 6+ characters.',
-      );
-      return false;
+      const msg = 'Enter a valid email and a password of 6+ characters.';
+      state = state.copyWith(error: msg);
+      return (ok: false, error: msg, info: null);
     }
     state = state.copyWith(cloudBusy: true);
     try {
       await _ensureCloudReady();
+      final res = await CloudSyncService.instance.signUpWithPassword(
+        email,
+        password,
+        displayName: displayName,
+      );
       if (displayName.trim().isNotEmpty ||
           roleTitle.trim().isNotEmpty ||
           dailyGoalMinutes != null) {
@@ -1270,52 +1276,56 @@ class StillController extends Notifier<StillState> {
           pushRemote: false,
         );
       }
-      final res = await CloudSyncService.instance.signUpWithPassword(
-        email,
-        password,
-        displayName: displayName,
-      );
       final userEmail = res.session?.user.email;
+      final confirmNote =
+          'Account created! Check ${email.trim()} to confirm your email, then sign in.';
       state = state.copyWith(
         cloudBusy: false,
         cloudUserEmail: userEmail,
         notice: userEmail != null
             ? 'Account created and signed in.'
-            : 'Check your email to confirm your account, then sign in.',
+            : confirmNote,
       );
       if (userEmail != null) {
         await syncWithSupabase(quiet: true);
       }
-      return true;
+      return (
+        ok: true,
+        error: null,
+        info: userEmail == null ? confirmNote : null,
+      );
     } on AuthException catch (e) {
       state = state.copyWith(cloudBusy: false, error: e.message);
-      return false;
+      return (ok: false, error: e.message, info: null);
     } catch (e) {
-      state = state.copyWith(
-        cloudBusy: false,
-        error: e.toString().replaceFirst('Bad state: ', ''),
-      );
-      return false;
+      final msg = e.toString().replaceFirst('Bad state: ', '');
+      state = state.copyWith(cloudBusy: false, error: msg);
+      return (ok: false, error: msg, info: null);
     }
   }
 
-  Future<void> sendCloudMagicLink(String email) async {
+  Future<({bool ok, String? error, String? info})> sendCloudMagicLink(
+    String email,
+  ) async {
     if (email.trim().isEmpty) {
-      state = state.copyWith(error: 'Enter your email first.');
-      return;
+      const msg = 'Enter your email first.';
+      state = state.copyWith(error: msg);
+      return (ok: false, error: msg, info: null);
     }
     state = state.copyWith(cloudBusy: true);
     try {
       await _ensureCloudReady();
       await CloudSyncService.instance.sendMagicLink(email);
-      state = state.copyWith(
-        cloudBusy: false,
-        notice: 'Check your email for the Supabase sign-in link.',
-      );
+      const info = 'Check your email for the sign-in link.';
+      state = state.copyWith(cloudBusy: false, notice: info);
+      return (ok: true, error: null, info: info);
     } on AuthException catch (e) {
       state = state.copyWith(cloudBusy: false, error: e.message);
+      return (ok: false, error: e.message, info: null);
     } catch (e) {
-      state = state.copyWith(cloudBusy: false, error: e.toString());
+      final msg = e.toString().replaceFirst('Bad state: ', '');
+      state = state.copyWith(cloudBusy: false, error: msg);
+      return (ok: false, error: msg, info: null);
     }
   }
 
